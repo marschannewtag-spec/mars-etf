@@ -7,7 +7,7 @@
  */
 "use strict";
 const { describe, it } = require("./harness.js");
-const { evaluate, weeklyAlive, TRIPWIRE_TITLE } = require("../monitor/check.js");
+const { evaluate, weeklyAlive, TRIPWIRE_TITLE, RISK_ON_TITLE, RISK_OFF_TITLE } = require("../monitor/check.js");
 const E = require("../engine/engine.js");
 
 const TODAY = "2026-08-06";
@@ -60,6 +60,31 @@ describe("監控 · 風險旗標翻轉", () => {
     const s = sig({ risk_flag: true, spx: { last: 5200, sma12m: 7089, below: true }, vix: { last: 48, above: true } });
     const prev = evaluate(null, obs(s), TODAY).state;
     a.deepStrictEqual(levels(evaluate(prev, obs(s), TODAY)), [], "持續風險期應保持靜默");
+  });
+
+  it("風險期結束:開新 Issue 通知,同時關掉「風險期開始」那則", (a) => {
+    /* 2026-11:#16 風險期開始、#17 風險期結束,兩則同時開著。
+       結束本身要動手(恢復再平衡),所以照樣開新的;但開始那則已不代表現狀,要關。 */
+    const prevSig = sig({ risk_flag: true, spx: { last: 5200, sma12m: 7089, below: true }, vix: { last: 48, above: true } });
+    const prev = evaluate(null, obs(prevSig), TODAY).state;
+    const r = evaluate(prev, obs(sig()), TODAY);
+    a.strictEqual(r.alerts.find(x => x.level === "risk-off").title, RISK_OFF_TITLE);
+    a.deepStrictEqual(r.closes.map(c => c.title), [RISK_ON_TITLE]);
+    a.match(r.closes[0].detail, /本則自動關閉/);
+  });
+
+  it("風險期開始:開新 Issue 通知,同時關掉「風險期結束」那則", (a) => {
+    const prev = evaluate(null, obs(sig()), TODAY).state;
+    const now = sig({ risk_flag: true, spx: { last: 5200, sma12m: 7089, below: true }, vix: { last: 48, above: true } });
+    const r = evaluate(prev, obs(now), TODAY);
+    a.strictEqual(r.alerts.find(x => x.level === "risk-on").title, RISK_ON_TITLE);
+    a.deepStrictEqual(r.closes.map(c => c.title), [RISK_OFF_TITLE]);
+  });
+
+  it("風險旗標沒翻轉:不關任何風險 Issue", (a) => {
+    const s = sig({ risk_flag: true, spx: { last: 5200, sma12m: 7089, below: true }, vix: { last: 48, above: true } });
+    const prev = evaluate(null, obs(s), TODAY).state;
+    a.deepStrictEqual(evaluate(prev, obs(s), TODAY).closes, []);
   });
 
   it("首次執行不發翻轉警報(沒有前次狀態可比)", (a) => {

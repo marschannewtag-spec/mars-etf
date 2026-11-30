@@ -35,6 +35,8 @@ const DRILL = process.argv.includes("--drill");
 const TIMEOUT = 20000;
 /* 解除時要靠標題找回同一則 Issue,所以不可各寫一次 */
 const TRIPWIRE_TITLE = "🔶 00653L 扳機觸發";
+const RISK_ON_TITLE = "🔴 風險期開始 · 凍結投入";
+const RISK_OFF_TITLE = "🟢 風險期結束 · 恢復三層引擎";
 
 /** 台北時間(UTC+8)的 YYYY-MM-DD HH:mm */
 function taipeiNow() {
@@ -145,10 +147,22 @@ function evaluate(prev, obs, today) {
       + "可能是 Worker 的判斷邏輯與 engine.js 不同步,或上游資料有問題。");
   }
 
-  /* 5. 風險旗標翻轉——最需要立刻知道的一件事 */
+  /* 5. 風險旗標翻轉——最需要立刻知道的一件事
+     兩個方向都開新 Issue:翻轉本身是要動手的事,通知不能只靠舊 Issue 的留言。
+     但同時要關掉相反的那一則,否則列表會留著一對開著的「開始」與「結束」
+     (2026-11 的 #16 / #17 就是這樣,跟扳機遲滯之前的 #1 / #2 同一個問題)。
+     開著的那一則永遠代表當下的狀態。找不到相反的那則(已手動關閉)就什麼都不做。 */
   if (prev && prev.riskFlag !== state.riskFlag) {
+    closes.push({
+      title: state.riskFlag ? RISK_OFF_TITLE : RISK_ON_TITLE,
+      detail: (state.riskFlag
+        ? "風險旗標再度亮起,本則已不代表當下狀態。"
+        : "風險旗標已熄滅,本則已不代表當下狀態。")
+        + `請看新開的「${state.riskFlag ? RISK_ON_TITLE : RISK_OFF_TITLE}」。\n\n`
+        + reasonText(state) + "\n\n本則自動關閉。"
+    });
     if (state.riskFlag) {
-      push("risk-on", "🔴 風險期開始 · 凍結投入",
+      push("risk-on", RISK_ON_TITLE,
         reasonText(state)
         + "\n\n**依規格,自即刻起:**\n"
         + `- 凍結所有投入,不再平衡\n`
@@ -156,7 +170,7 @@ function evaluate(prev, obs, today) {
         + `- 已達水位者空手等待旗標熄滅\n\n`
         + "開配置台執行月檢取得實際下單清單。");
     } else {
-      push("risk-off", "🟢 風險期結束 · 恢復三層引擎",
+      push("risk-off", RISK_OFF_TITLE,
         reasonText(state)
         + "\n\n風險旗標熄滅,可恢復再平衡與分層抄底。\n"
         + "開配置台執行月檢取得下單清單。");
@@ -344,4 +358,4 @@ if (require.main === module) {
   main().catch(e => { console.error("監控本身出錯:", e); process.exit(1); });
 }
 
-module.exports = { evaluate, contractAlert, weeklyAlive, TRIPWIRE_TITLE };
+module.exports = { evaluate, contractAlert, weeklyAlive, TRIPWIRE_TITLE, RISK_ON_TITLE, RISK_OFF_TITLE };

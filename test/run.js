@@ -20,6 +20,7 @@ require("./invariant.test.js");
 require("./parity.test.js");
 require("./monitor.test.js");
 require("./dataset.test.js");
+require("./ui-refresh.test.js");
 if (withContract) require("./contract.test.js");
 
 console.log("\x1b[1m三層攻守引擎 · 測試套件\x1b[0m");

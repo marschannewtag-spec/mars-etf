@@ -323,6 +323,25 @@ button.wide{width:100%}
 .strip.lead b{font-size:26px}
 .card>label:first-child{margin-top:0}
 
+
+/* 決策閱讀順序與分享模式 */
+.health{display:flex;flex-wrap:wrap;gap:8px 20px;padding:14px 0;margin-bottom:20px;border-bottom:1px solid var(--control);font-size:13px;color:var(--muted)}
+.health strong{color:var(--text);font-weight:500}
+.context-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px;margin-top:20px}
+.context-grid p{margin-top:8px;color:var(--muted);font-size:14px}
+details.guide{margin-top:20px;border-top:1px solid var(--control);padding-top:12px}
+summary{cursor:pointer;min-height:40px;padding:8px 0;font-size:14px}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.checklist{padding-left:22px;color:var(--muted);font-size:14px;line-height:1.9}
+.privacybar{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;color:var(--muted)}
+body.private #sugBox,body.private #verdictSub,body.private #heroV,body.private #heroCash,body.private #heroDd,body.private #ddFill,body.private #tmark,body.private #view-hold>.card,body.private #holdCards,body.private #holdPnl,body.private #view-set .stack,body.private #view-more .stack{visibility:hidden!important}
+body.private #toast,body.private #heroTc,body.private #heroMiss,body.private #dataHealth span:first-of-type{visibility:hidden!important}
+.privacy-verdict{display:none;font-size:var(--fs-title);font-weight:700}
+body.private #verdict{display:none}
+body.private .privacy-verdict{display:block}
+.verdictCard{border-top:2px solid var(--accent)}
+.hrow,.hsub,.hcost,.hfoot{flex-wrap:wrap}
+.hname,.stamp,.note{overflow-wrap:anywhere}
 </style></head>
 <body><div class="shell">
 
@@ -334,12 +353,12 @@ button.wide{width:100%}
   <span class="scope">資料存在這台裝置<br>自動化永不下單</span>
 </nav>
 
-<main><div class="wrap">
+<main><div class="wrap"><div class="privacybar"><span id="privacyHint">資料留在本機瀏覽器</span><button class="sec" id="btnPrivacy" aria-pressed="false">隱藏個人數據</button></div>
 
 <!-- ═══ 今日 ═══ -->
 <div class="view active" id="view-today">
   <div class="titlebar">
-    <div class="lead"><h1>本月檢查</h1></div>
+    <div class="lead"><h1>本月檢查</h1><div class="heroSub">先確認資料，再看結論，最後核對成交。</div></div>
     <div class="acts">
       <span class="stamp" id="heroAsof">資料日期 —</span>
       <button class="sec" id="btnRefresh">更新</button>
@@ -347,9 +366,11 @@ button.wide{width:100%}
     </div>
   </div>
 
+  <div class="health" id="dataHealth" role="status"><strong>資料健康</strong><span>等待市場資料</span></div>
   <!-- 一句話結論。原本要讀完整張訂單清單才知道這個月要不要動。 -->
   <div class="verdictCard">
     <div class="vhead"><span class="pill ok" id="lampPill">連線中…</span></div>
+    <div class="privacy-verdict">分享模式 · 個人數據已隱藏</div>
     <div class="verdict" id="verdict">讀取中</div>
     <div class="verdictSub" id="verdictSub">正在向資料來源要市場訊號</div>
     <div id="sugBox"></div>
@@ -379,14 +400,19 @@ button.wide{width:100%}
   </div>
 
   <div class="card">
-    <h2>市場快照</h2>
+    <h2>市場快照 · 決策依據</h2>
     <div class="strip snap">
       <div><label>SPX / 12 月均線</label><b id="vSMA">—</b><small id="vSMAsub">—</small></div>
-      <div><label>VIX(門檻 32)</label><b id="vVIX">—</b><small id="vVIXsub">—</small></div>
+      <div><label id="vixLabel">VIX</label><b id="vVIX">—</b><small id="vVIXsub">—</small></div>
       <div><label>美元兌台幣</label><b id="vFX">—</b><small>複委託換匯</small></div>
       <div><label>00653L 扳機</label><b id="vTrip" style="font-size:var(--fs-body)">—</b><small id="vTripSub">Brent&gt;90 且 INR&gt;96</small></div>
     </div>
   </div>
+  <div class="context-grid">
+    <section class="card"><h2>如何解讀風險旗標</h2><p>正常期表示策略允許檢查配置，不代表市場安全。趨勢、波動與持倉偏離共同決定本月動作；以執行月度檢查的結果為準。</p></section>
+    <section class="card"><h2>2 倍是每日目標</h2><p>持有多日的報酬受每日複利與波動路徑影響，不等於指數期間報酬的兩倍。不同 ETF 也可能持有重疊曝險。</p><p><a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-alerts/sec" target="_blank" rel="noopener noreferrer">槓桿 ETF 說明 · SEC</a></p></section>
+  </div>
+  <details class="guide"><summary>月檢與成交核對清單</summary><ol class="checklist"><li>先更新完整庫存、成本與台幣／美元現金；轉入轉出資金後檢查峰值。</li><li>確認資料日期與健康摘要，再執行月度檢查。</li><li>至券商核對買賣方向、股數、溢價與可用資金；此頁不送單。</li><li>成交後依實際股數與剩餘現金校正；未成交不要套用。最後到備份與進階匯出備份。</li></ol></details>
 </div>
 
 <!-- ═══ 持倉 ═══ -->
@@ -470,24 +496,25 @@ button.wide{width:100%}
     </div>
 
     <div class="sec-row">
-      <div class="lab"><b>最壞情況</b>這套策略歷史上最糟的時候長什麼樣。看得下去再投。</div>
+      <div class="lab"><b>最壞情況</b>現存月報酬資料的壓力測試。不是你的實際績效，也不是未來報酬預測。</div>
       <div class="card">
         <div class="strip" style="--n:2">
-          <div><label>最深跌幅 1990–2026</label><b class="big">-62.6<small>%</small></b></div>
+          <div><label>月頻最大回撤</label><b class="big">-62.6<small>%</small></b></div>
           <div><label>同期年化報酬</label><b class="big">15.2<small>%</small></b></div>
         </div>
         <table style="margin-top:24px">
           <thead><tr><th>期間</th><th>數字</th></tr></thead>
           <tbody>
-            <tr><td>1990–2026 全期</td><td>年化 15.2% · 最深 -62.6%</td></tr>
-            <tr><td>2015–2026</td><td>年化 ~20% · 最深 -36%</td></tr>
-            <tr><td>2000-03 最壞起點 †</td><td>最深 -80% · 13.8 年才 1.09 倍</td></tr>
-            <tr><td>4 年虧損機率 †</td><td>~13%</td></tr>
+            <tr><td>1990-07–2026-06 ✓</td><td>年化 15.2% · 最深 -62.6%</td></tr>
+            <tr><td>2015-01–2026-06 ✓</td><td>年化 18.3% · 最深 -34.5%</td></tr>
+
+
           </tbody>
         </table>
         <div style="margin-top:20px"><button class="sec wide" id="btnMC">用我的組合總值跑 4 年模擬</button></div>
         <div id="mcOut" class="mono" style="margin-top:16px;line-height:1.7"></div>
-        <div class="note">† 沿用已佚失的原始回測,本機資料重現不出來(月頻取樣看不到月中低點)。本機實測:2015 起年化 18.3% / 最深 -34.5%,4 年虧損機率 11.3–11.6%。</div>
+        <div class="note">✓ 可從現存 432 筆月報酬重新計算。原始回測程式與日頻來源已佚失，資料本身可驗算不代表策略回測可完整重建。月頻回撤看不到月中低點；模擬是歷史資料重抽樣，未反映個別持倉與未來市場變化。</div>
+        <details class="guide"><summary>未驗證的舊回測宣稱</summary><p class="note">舊版曾列最深 -80%、13.8 年才 1.09 倍與 4 年虧損機率約 13%。現存資料無法重現，保留作查核紀錄，不作配置依據。日頻／月頻差異只是可能原因，尚無原始資料證實。</p></details>
       </div>
     </div>
 
@@ -606,6 +633,7 @@ function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";set
 const save=function(){localStorage.setItem("etf2x",JSON.stringify(S))};
 const log=function(m){S.log.unshift(new Date().toISOString().slice(0,16).replace("T"," ")+" · "+m);S.log=S.log.slice(0,500);save();renderLog()};
 let Q={px:{},fx:null,sig:null,hb:null};
+let marketLoadState="idle";
 /* tabs。換頁連結不只在 nav 裡(設定頁底部有一條通往「更多」),
    所以綁在 [data-v] 上。「更多」沒有自己的頁籤,高亮留給「設定」。 */
 function go(v){
@@ -716,21 +744,37 @@ function fetchHb(){
     .then(function(r){return r.ok?r.json():null}).then(null,function(){return null});
 }
 async function fetchAll(){
+  /* 所有抓價入口共用失效處理,不能只在月檢撤下舊建議。 */
+  $("sugBox").replaceChildren();$("addOut").replaceChildren();
+  Q={px:{},fx:null,sig:null,hb:null};
+  marketLoadState="loading";renderHealth();
+  $("lampPill").textContent="資料更新中";
+  setVerdict("更新資料中","上一份訂單已失效，等待本次資料取得。","");
   /* 全部並行:序列版 8 個請求約 825ms,並行約 110ms(實測 Worker 無限流)。
      只有 /signal 保留 reject 讓上層顯示原始 HTTP 錯誤;
      匯率與個股失敗一律降為 null,交給 runCheck 的 blockers 統一處理。 */
   const list=LIVE();
-  const res=await Promise.all([
+  let res;
+  try{res=await Promise.all([
     j("/signal"),
     j("/fx").then(function(d){return sanad(d&&d.last&&d.last[1])},function(){return null}),
     fetchHb(),
-  ].concat(list.map(function(i){return fetchPx(i).then(null,function(){return null})})));
+  ].concat(list.map(function(i){return fetchPx(i).then(null,function(){return null})})));}
+  catch(e){
+    Q={px:{},fx:null,sig:null,hb:null};marketLoadState="error";
+    render(false);
+    setVerdict("暫停操作","本次資料更新失敗，舊訂單與報價已撤下。請重新更新後再檢查。","bad");
+    throw e;
+  }
   Q.sig=res[0];
   Q.fx=res[1];
   Q.hb=res[2];
   /* 重建整份報價表,避免已刪除標的的舊價殘留 */
   const px={};list.forEach(function(i,ix){px[i.id]=res[ix+3]});
   Q.px=px;
+  marketLoadState="ready";
+  render(false);
+  setVerdict("資料已更新","請執行月度檢查，重新產生本月結論與訂單。","");
 }
 /* 以下皆為共用引擎的薄包裝:把本檔的可變狀態(S / Q)組成引擎要的 ctx */
 function engCtx(){return{inst:INST,units:S.units,cost:S.cost,prem:S.prem,prices:Q.px,fx:Q.fx,
@@ -751,7 +795,36 @@ function valTWD(i){return EG.valueTWD(i,S.units,Q.px,Q.fx)}
 function totals(){return EG.totals(engCtx())}
 function tierTarget(dd,prev){return EG.tierTarget(dd,prev)}
 function sigBad(s){return EG.validateSignal(s)}
+function renderHealth(){
+  if(marketLoadState==="error"||marketLoadState==="loading"||marketLoadState==="calculation-error"){
+    $("dataHealth").textContent=marketLoadState==="calculation-error"
+      ?"資料健康：月檢處理出錯，建議已撤下，請回報問題"
+      :marketLoadState==="error"
+      ?"資料健康：本次更新失敗，畫面市場數字可能是舊資料"
+      :"資料健康：更新中，請等待本次檢查完成";
+    return;
+  }
+  const reasons=EG.gateReasons(engCtx(),Q.sig,todayTPE());
+  const health=$("dataHealth");
+  health.replaceChildren();
+  const label=document.createElement("strong");label.textContent="資料健康";health.append(label);
+  const detail=document.createElement("span");
+  detail.textContent=marketLoadState==="idle"&&!sigBad(Q.sig)?"市場訊號已載入；完整報價請按「更新」"
+    :reasons.length?reasons.join(" / "):"月檢資料閘門已通過 · 不代表無投資風險";
+  health.append(detail);
+  const hb=document.createElement("span");
+  hb.textContent=Q.hb&&Q.hb.checkedAt?"監控記錄時間："+Q.hb.checkedAt:"監控記錄無法取得 · 扳機遲滯參考缺失";
+  health.append(hb);
+}
+$("btnPrivacy").onclick=function(){
+  const hidden=document.body.classList.toggle("private");
+  this.setAttribute("aria-pressed",String(hidden));
+  this.textContent=hidden?"顯示個人數據":"隱藏個人數據";
+  $("privacyHint").textContent=hidden?"僅遮蔽畫面；匯出檔仍含完整資料":"資料留在本機瀏覽器";
+};
 function render(mutate){
+  renderHealth();
+  $("vixLabel").textContent="VIX · 門檻 "+P.VIX_THRESHOLD;
   /* 加碼分配是對「當下持倉」算的,持倉或報價一變就作廢。留在畫面上
      會被當成還有效的建議,所以每次重繪都清掉,由按鈕重新寫入。 */
   $("addOut").innerHTML="";
@@ -764,6 +837,11 @@ function render(mutate){
   pill.className="pill "+((risk||sigErr)?"risk":"ok");
   pill.textContent=sigErr?"市場訊號無效 · 不可依此操作"
     :(risk?"風險期 · 凍結投入,僅允許減碼":"正常期 · 依三層引擎執行");
+  if(marketLoadState==="error"||marketLoadState==="loading"||marketLoadState==="calculation-error"){
+    pill.className="pill risk";
+    pill.textContent=marketLoadState==="calculation-error"?"月檢處理出錯"
+      :marketLoadState==="error"?"本次更新失敗":"資料更新中";
+  }
   /* 原本只印日期,幾天前的要自己換算。月檢是拿真錢做決定,
      資料的新鮮度應該直接寫在臉上,不是埋在灰字裡讓人自己算。 */
   const asof=(s.asof&&s.asof.spx)||null;
@@ -801,7 +879,7 @@ function render(mutate){
   $("vSMAsub").textContent=spx.below?"跌破均線"
     :((Number.isFinite(spxL)&&fin(spxM))?"站上均線 +"+((spxL/spxM-1)*100).toFixed(1)+"%":"—");
   $("vVIX").textContent=Number.isFinite(vixL)?vixL.toFixed(2):"—";
-  $("vVIXsub").textContent=vix.above?"超過門檻":"低於門檻";
+  $("vVIXsub").textContent=typeof vix.above!=="boolean"?"資料暫缺":vix.above?"超過門檻":"低於門檻";
   $("vFX").textContent=fin(Q.fx)?Q.fx.toFixed(3):"—";
   if(s.tripwire&&s.tripwire.brent!=null){
     const tp=s.tripwire;
@@ -812,7 +890,7 @@ function render(mutate){
     $("vTripSub").textContent=!on?"Brent>"+P.TRIP_BRENT+" 且 INR>"+P.TRIP_USDINR
       :tp.armed?"觸發!下次月檢裁決出場"
       :"緩衝帶內,仍視為觸發(Brent<"+P.TRIP_BRENT_OFF+" 或 INR<"+P.TRIP_USDINR_OFF+" 才解除)";
-  }else{$("vTrip").textContent="資料暫缺";}
+  }else{$("vTrip").textContent="資料暫缺";$("vTripSub").textContent="資料暫缺";}
   /* 持倉頁 */
   let coreV=0,satV=0;
   let cards="";
@@ -908,8 +986,14 @@ async function runCheck(){
   readUI();
   ["btnCheck","btnRefresh"].forEach(function(b){$(b).disabled=true});
   $("btnCheck").textContent="抓價中…";
+  marketLoadState="loading";
+  renderHealth();
+  $("sugBox").replaceChildren();
+  setVerdict("更新資料中","上一份訂單已失效，等待本次檢查完成。");
+  let fetched=false;
   try{
     await fetchAll();
+    fetched=true;
     /* 閘門是規格的一部分(任一觸發即中止且不推進狀態),所以住在引擎裡有測試守著。
        本檔只負責跳脫與排版——標的代碼可由匯入檔控制,整句都要跳脫。 */
     const today=todayTPE();
@@ -943,7 +1027,19 @@ async function runCheck(){
     $("sugBox").innerHTML=html;
     if(!plan.hold)$("btnApply").onclick=function(){applyPlan(plan,"月檢建議")};
     log("月檢:V="+fmt(st.V)+" 現金 "+(st.cf*100).toFixed(1)+"%/"+(st.tc*100)+"% dd "+(st.dd*100).toFixed(1)+"%"+(st.risk?" [風險期]":""));
-  }catch(e){toast("失敗:"+e)}
+  }catch(e){
+    fetched=fetched||marketLoadState==="ready";
+    marketLoadState=fetched?"calculation-error":"error";
+    Q.sig=null;
+    $("sugBox").replaceChildren();
+    $("lampPill").className="pill risk";$("lampPill").textContent=fetched?"月檢處理出錯":"本次更新失敗";
+    renderHealth();
+    setVerdict("暫停操作", fetched
+      ?"市場資料已取得，但月檢處理出錯，建議已撤下。峰值或分層可能已更新，請回報問題。"
+      :"本次資料更新失敗，舊訂單已撤下。請重新更新後再檢查。", "bad");
+    log((fetched?"月檢處理錯誤：":"月檢連線錯誤：")+String(e));
+    toast("失敗:"+e);
+  }
   finally{["btnCheck","btnRefresh"].forEach(function(b){$(b).disabled=false});$("btnCheck").textContent="執行月度檢查"}
 }
 $("btnCheck").onclick=runCheck;
@@ -1362,6 +1458,7 @@ document.addEventListener("change",function(e){
     }
   }catch(e){
     const p=$("lampPill");p.className="pill risk";p.textContent="無法連線";
+    marketLoadState="error";Q.sig=null;renderHealth();
     setVerdict("連不上資料來源",String(e),"bad");
   }
 })();

@@ -1,14 +1,14 @@
 {
-  "checkedAt": "2026-12-17 02:58",
-  "asof": "2026-12-16",
+  "checkedAt": "2026-12-17 23:09",
+  "asof": "2026-12-17",
   "riskFlag": true,
-  "spxLast": 6981.8901,
-  "spxSma12m": 7280.75,
+  "spxLast": 7127.9302,
+  "spxSma12m": 7292.92,
   "spxBelow": true,
-  "vixLast": 23.83,
+  "vixLast": 21.47,
   "vixAbove": false,
   "tripwireArmed": false,
-  "brent": 84.74,
-  "usdinr": 92.08,
-  "fx": 33.115
+  "brent": 86.84,
+  "usdinr": 92.28,
+  "fx": 33.118
 }

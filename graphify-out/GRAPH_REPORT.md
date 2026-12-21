@@ -1,22 +1,23 @@
-# Graph Report - mars-etf  (2026-12-01)
+# Graph Report - mars-etf  (2026-12-21)
 
 ## Corpus Check
-- Corpus is ~36,326 words - fits in a single context window. You may not need a graph.
+- 34 files · ~36,326 words
+- Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 531 nodes · 811 edges · 39 communities (28 shown, 11 thin omitted)
-- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 98 edges (avg confidence: 0.84)
-- Token cost: 243,721 input · 0 output
+- 535 nodes · 820 edges · 39 communities (28 shown, 11 thin omitted)
+- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 99 edges (avg confidence: 0.83)
+- Token cost: 91,161 input · 0 output
 
 ## Community Hubs (Navigation)
-- 接手指引與參考研究
 - 測試骨架與斷言
-- 參數產生與 UI 回歸測試
+- 參數產生、監控與 UI 回歸測試
 - 每日監控排程
 - 凍結的平價參照
 - 網頁流程與閘門
-- 監控程式與測試
+- 參考研究與本輪改善
 - 引擎決策與估值
+- 接手指引
 - CI 工作流
 - 回測資料驗證腳本
 - 匯入匯出與套用
@@ -44,79 +45,80 @@
 - fmt 格式化
 
 ## God Nodes (most connected - your core abstractions)
-1. `render() main redraw` - 17 edges
-2. `配置台改善與參考研究 (REVIEW-2026-11-30)` - 16 edges
+1. `REVIEW-2026-11-30 配置台改善與參考研究` - 20 edges
+2. `render() main redraw` - 17 edges
 3. `live()` - 14 edges
-4. `runCheck()` - 13 edges
-5. `runCheck() monthly check` - 13 edges
-6. `render()` - 12 edges
-7. `fetchAll() parallel market fetch` - 12 edges
-8. `describe()` - 10 edges
-9. `it()` - 10 edges
-10. `Daily Monitor` - 10 edges
+4. `runCheck() monthly check` - 13 edges
+5. `runCheck()` - 13 edges
+6. `fetchAll() parallel market fetch` - 12 edges
+7. `render()` - 12 edges
+8. `Daily Monitor` - 10 edges
+9. `describe()` - 10 edges
+10. `it()` - 10 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Gates do not advance peak/tier state` --rationale_for--> `gateReasons()`  [INFERRED]
   index.html → engine/engine.js
-- `btnAuto handler (auto allocate by target)` --calls--> `targetWeight()`  [EXTRACTED]
-  index.html → engine/engine.js
-- `renderWeights()` --calls--> `targetWeight()`  [EXTRACTED]
-  index.html → engine/engine.js
-- `render() main redraw` --calls--> `pnlTotal()`  [EXTRACTED]
-  index.html → engine/engine.js
 - `applyPlan() one-click apply holdings` --calls--> `costAfter()`  [EXTRACTED]
+  index.html → engine/engine.js
+- `makePlan() (UI wrapper with invariant interception)` --calls--> `checkInvariants()`  [EXTRACTED]
+  index.html → engine/engine.js
+- `makePlan() (UI wrapper with invariant interception)` --calls--> `makePlan()`  [EXTRACTED]
+  index.html → engine/engine.js
+- `renderAudit() weight config audit` --calls--> `auditWeights()`  [EXTRACTED]
   index.html → engine/engine.js
 
 ## Import Cycles
 - None detected.
 
 ## Hyperedges (group relationships)
-- **Engine Safety Defense Layers (fail closed, gates, invariants, guards)** — claude_fail_closed_signal_validation, claude_gates_do_not_advance_state, claude_invariant_interception, claude_three_sided_guards, claude_reject_not_autocorrect_import, claude_no_partial_apply, claude_engine_absent_halts [EXTRACTED 1.00]
-- **Daily Monitor Issue Lifecycle Policy** — claude_weekly_alive_report, claude_resolve_by_closing, claude_risk_flip_closes_opposite, docs_architecture_notification_matrix [INFERRED 0.85]
-- **Tripwire Hysteresis State Flow via Public Heartbeat** — claude_tripwire_hysteresis, docs_architecture_heartbeat_loop, docs_architecture_heartbeat_json, claude_daily_monitor, claude_cloudflare_worker [EXTRACTED 1.00]
-- **Interception layer must guard entry, orders and weights** — docs_audit_2026_10_14_checkinvariants, docs_audit_2026_10_14_orders_units_consistency, docs_audit_2026_10_14_input_validation_gap, docs_audit_2026_10_14_zero_target_weights [INFERRED 0.85]
-- **Daily monitor notification trustworthiness defects** — docs_audit_2026_10_14_tripwire_no_hysteresis, docs_audit_2026_10_14_cron_delay, docs_audit_2026_10_14_notification_loop, docs_audit_2026_10_14_dead_mans_switch, docs_audit_2026_10_14_stale_alert_dedup, docs_audit_2026_10_14_heartbeat_push_no_pull [EXTRACTED 1.00]
-- **Broker screenshot OCR to holdings pipeline** — docs_ui_review_2026_11_03_tesseract_ocr, docs_ui_review_2026_11_03_round2_ocr_dual_preprocessing, docs_ui_review_2026_11_03_fixocrcodes, docs_ui_review_2026_11_03_parsebrokerpaste, docs_ui_review_2026_11_03_round2_cost_from_buy_price [INFERRED 0.85]
-- **Monthly check flow (fetch -> gate -> plan -> invariants -> apply)** — index_runcheck, index_fetchall, engine_engine_gatereasons, index_makeplan, engine_engine_checkinvariants, index_applyplan, index_setverdict [EXTRACTED 1.00]
-- **Broker holdings import pipeline (screenshot OCR / paste -> parse -> diff -> apply)** — index_handleimage, index_prepvariants, index_ocrscore, index_btnparse_onclick, engine_engine_parsebrokerpaste, engine_engine_diffholdings, index_applyparsed [EXTRACTED 1.00]
-- **UI-side safety rails (fail closed, no state advance on gate, import confirm, engine-absent stop)** — index_fail_closed_signal_lamp, index_gate_no_state_advance, index_worker_url_import_confirm, index_engine_missing_guard, index_paste_full_inventory [INFERRED 0.85]
-- **六個參考開源專案 (只借鑑設計原則)** — docs_review_2026_11_30_ghostfolio, docs_review_2026_11_30_wealthfolio, docs_review_2026_11_30_portfolio_performance, docs_review_2026_11_30_openbb, docs_review_2026_11_30_quantstats, docs_review_2026_11_30_riskfolio_lib [EXTRACTED 1.00]
-- **2026-11-30 本輪改善 (資料健康 / 分享遮蔽 / 月檢檢核 / 舊訂單撤除)** — docs_review_2026_11_30_data_health_summary, docs_review_2026_11_30_share_mode_masking, docs_review_2026_11_30_monthly_check_checklist, docs_review_2026_11_30_stale_order_fix [EXTRACTED 1.00]
 - **這個 repo 的三個陷阱** — docs_pickup_push_rejected_trap, docs_pickup_push_is_deploy, docs_pickup_crlf_line_endings [EXTRACTED 1.00]
+- **Engine Safety Defense Layers (fail closed, gates, invariants, guards)** — claude_fail_closed_signal_validation, claude_gates_do_not_advance_state, claude_invariant_interception, claude_three_sided_guards, claude_reject_not_autocorrect_import, claude_no_partial_apply, claude_engine_absent_halts [EXTRACTED 1.00]
+- **Broker holdings import pipeline (screenshot OCR / paste -> parse -> diff -> apply)** — index_handleimage, index_prepvariants, index_ocrscore, index_btnparse_onclick, engine_engine_parsebrokerpaste, engine_engine_diffholdings, index_applyparsed [EXTRACTED 1.00]
+- **Monthly check flow (fetch -> gate -> plan -> invariants -> apply)** — index_runcheck, index_fetchall, engine_engine_gatereasons, index_makeplan, engine_engine_checkinvariants, index_applyplan, index_setverdict [EXTRACTED 1.00]
+- **Daily monitor notification trustworthiness defects** — docs_audit_2026_10_14_tripwire_no_hysteresis, docs_audit_2026_10_14_cron_delay, docs_audit_2026_10_14_notification_loop, docs_audit_2026_10_14_dead_mans_switch, docs_audit_2026_10_14_stale_alert_dedup, docs_audit_2026_10_14_heartbeat_push_no_pull [EXTRACTED 1.00]
+- **Tripwire Hysteresis State Flow via Public Heartbeat** — claude_tripwire_hysteresis, docs_architecture_heartbeat_loop, docs_architecture_heartbeat_json, claude_daily_monitor, claude_cloudflare_worker [EXTRACTED 1.00]
+- **Broker screenshot OCR to holdings pipeline** — docs_ui_review_2026_11_03_tesseract_ocr, docs_ui_review_2026_11_03_round2_ocr_dual_preprocessing, docs_ui_review_2026_11_03_fixocrcodes, docs_ui_review_2026_11_03_parsebrokerpaste, docs_ui_review_2026_11_03_round2_cost_from_buy_price [INFERRED 0.85]
+- **UI-side safety rails (fail closed, no state advance on gate, import confirm, engine-absent stop)** — index_fail_closed_signal_lamp, index_gate_no_state_advance, index_worker_url_import_confirm, index_engine_missing_guard, index_paste_full_inventory [INFERRED 0.85]
+- **Interception layer must guard entry, orders and weights** — docs_audit_2026_10_14_checkinvariants, docs_audit_2026_10_14_orders_units_consistency, docs_audit_2026_10_14_input_validation_gap, docs_audit_2026_10_14_zero_target_weights [INFERRED 0.85]
+- **Daily Monitor Issue Lifecycle Policy** — claude_weekly_alive_report, claude_resolve_by_closing, claude_risk_flip_closes_opposite, docs_architecture_notification_matrix [INFERRED 0.85]
+- **六個參考開源專案 (只借鑑設計原則)** — docs_review_2026_11_30_ghostfolio, docs_review_2026_11_30_wealthfolio, docs_review_2026_11_30_portfolio_performance, docs_review_2026_11_30_openbb, docs_review_2026_11_30_quantstats, docs_review_2026_11_30_riskfolio_lib [EXTRACTED 1.00]
+- **本輪三項額外改善** — docs_review_2026_11_30_data_health_summary, docs_review_2026_11_30_share_mode, docs_review_2026_11_30_monthly_check_checklist [EXTRACTED 1.00]
+- **上游資料限制與備援 (本輪不擴大)** — docs_review_2026_11_30_month_daily_empty_array, docs_review_2026_11_30_worker_tw_http_502, docs_review_2026_11_30_quotes_fallback, docs_review_2026_11_30_ocr_duplicate_fetch [INFERRED 0.85]
 
 ## Communities (39 total, 11 thin omitted)
 
-### Community 0 - "接手指引與參考研究"
-Cohesion: 0.06
-Nodes (35): PICKUP.md 接手指引, 候選事項 (非待辦), 與 Codex 協作 (尚未實施), 四份文件的分工 (CLAUDE.md / ARCHITECTURE / HANDOVER / AGENTS), 知識圖譜 graphify-out, Issue #15 每週存活回報, Issue #16 風險期開始, Issue #17 風險期結束 (+27 more)
+### Community 0 - "測試骨架與斷言"
+Cohesion: 0.05
+Nodes (27): fs, path, R, INST, okSignal(), PRICES, scenario(), FS (+19 more)
 
-### Community 1 - "測試骨架與斷言"
-Cohesion: 0.07
-Nodes (22): fs, path, R, INST, okSignal(), PRICES, scenario(), FS (+14 more)
+### Community 1 - "參數產生、監控與 UI 回歸測試"
+Cohesion: 0.05
+Nodes (37): fs, out, path, payload, aliveAlert(), contractAlert(), DRILL, DRY (+29 more)
 
-### Community 2 - "參數產生與 UI 回歸測試"
-Cohesion: 0.06
-Nodes (21): fs, out, path, payload, { execSync }, fs, html, m (+13 more)
-
-### Community 3 - "每日監控排程"
+### Community 2 - "每日監控排程"
 Cohesion: 0.06
 Nodes (32): runs-on, steps, concurrency, cancel-in-progress, group, default, description, type (+24 more)
 
-### Community 4 - "凍結的平價參照"
+### Community 3 - "凍結的平價參照"
 Cohesion: 0.17
 Nodes (32): applyPlan(), D_RETS, DEFAULT_INST, esc(), ESC_MAP, fetchAll(), fetchPx(), fin() (+24 more)
 
-### Community 5 - "網頁流程與閘門"
+### Community 4 - "網頁流程與閘門"
 Cohesion: 0.11
 Nodes (26): advanceTier(), gateReasons(), staleDays(), tierTarget(), Boot IIFE (signal/fx/heartbeat then runCheck), btnAdd handler (add-cash allocation), btnAuto handler (auto allocate by target), Data-terminal visual style (1px accent selection, mono numbers, <3% accent budget) (+18 more)
 
-### Community 6 - "監控程式與測試"
+### Community 5 - "參考研究與本輪改善"
 Cohesion: 0.10
-Nodes (22): aliveAlert(), contractAlert(), DRILL, DRY, evaluate(), fs, get(), HEARTBEAT (+14 more)
+Nodes (25): REVIEW-2026-11-30 配置台改善與參考研究, 回測證據層級 (2015起 18.3% / -34.5%), Claude Code 兩輪獨立審查, 連網資料契約測試, 獨立日頻資料來源, 資料健康摘要, Chrome 擴充套件主控台錯誤 (推測來源), fetchAll (抓價入口) (+17 more)
 
-### Community 7 - "引擎決策與估值"
+### Community 6 - "引擎決策與估值"
 Cohesion: 0.18
 Nodes (23): allocateCash(), auditWeights(), checkInvariants(), costAfter(), derivedRisk(), diffHoldings(), hasId(), live() (+15 more)
+
+### Community 7 - "接手指引"
+Cohesion: 0.11
+Nodes (13): PICKUP.md 接手指引, 候選事項 (非待辦), 與 Codex 協作 (尚未實施), 四份文件的分工 (CLAUDE.md / ARCHITECTURE / HANDOVER / AGENTS), 知識圖譜 graphify-out, Issue #15 每週存活回報, Issue #16 風險期開始, Issue #17 風險期結束 (+5 more)
 
 ### Community 8 - "CI 工作流"
 Cohesion: 0.09
@@ -199,24 +201,24 @@ Cohesion: 0.50
 Nodes (3): etf2x-changelog.json (holdings backup outside repo), Machine Handover Guide (2026-11-09), Things git clone does not carry
 
 ## Knowledge Gaps
-- **39 isolated node(s):** `Dark terminal style with green accent #3ddc97`, `Four views (#view-today/#view-hold/#view-set/#view-more)`, `git push rejected by heartbeat commits (pull --rebase)`, `CRLF line endings (online bytes = local bytes - CRLF count)`, `mars-etf 2x Allocation Desk` (+34 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 207 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **44 isolated node(s):** `btnExport handler (JSON backup export)`, `btnResetPeak handler`, `DEFAULT_INST (six default 2x ETFs, core/sat pockets)`, `mars-etf 2x Allocation Desk`, `P2 2.7 Notification Loop Not Closed` (+39 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 213 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `回測證據層級 (2015 起 18.3% / -34.5%)` connect `接手指引與參考研究` to `回測資料驗證腳本`?**
-  _High betweenness centrality (0.079) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `live()` (e.g. with `engine.js` and `hasId()`) actually correct?**
   _`live()` has 2 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Dark terminal style with green accent #3ddc97`, `Four views (#view-today/#view-hold/#view-set/#view-more)`, `git push rejected by heartbeat commits (pull --rebase)` to the rest of the system?**
-  _39 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `接手指引與參考研究` be split into smaller, more focused modules?**
-  _Cohesion score 0.06290471785383904 - nodes in this community are weakly interconnected._
+- **What connects `btnExport handler (JSON backup export)`, `btnResetPeak handler`, `DEFAULT_INST (six default 2x ETFs, core/sat pockets)` to the rest of the system?**
+  _44 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `測試骨架與斷言` be split into smaller, more focused modules?**
-  _Cohesion score 0.06666666666666667 - nodes in this community are weakly interconnected._
-- **Should `參數產生與 UI 回歸測試` be split into smaller, more focused modules?**
-  _Cohesion score 0.05689900426742532 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.0517120894479385 - nodes in this community are weakly interconnected._
+- **Should `參數產生、監控與 UI 回歸測試` be split into smaller, more focused modules?**
+  _Cohesion score 0.05079825834542816 - nodes in this community are weakly interconnected._
 - **Should `每日監控排程` be split into smaller, more focused modules?**
   _Cohesion score 0.06060606060606061 - nodes in this community are weakly interconnected._
+- **Should `網頁流程與閘門` be split into smaller, more focused modules?**
+  _Cohesion score 0.10574712643678161 - nodes in this community are weakly interconnected._
+- **Should `參考研究與本輪改善` be split into smaller, more focused modules?**
+  _Cohesion score 0.09788359788359788 - nodes in this community are weakly interconnected._

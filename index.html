@@ -83,6 +83,7 @@ main{padding:var(--pad);min-width:0}
 .titlebar .acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .stamp{font-size:var(--fs-small);color:var(--muted);font-family:var(--mono)}
 .heroSub{color:var(--muted);font-size:var(--fs-body);margin-top:6px}
+#holdPnl{color:var(--text);font-size:var(--fs-section)}
 
 /* ── 面板 ─────────────────────────────────────────────────── */
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);
@@ -135,7 +136,10 @@ main{padding:var(--pad);min-width:0}
 .verdict.act{color:var(--accent)}
 .verdict.warn{color:var(--warning)}
 .verdict.bad{color:var(--negative)}
-.verdictSub{color:var(--muted);font-size:15px;line-height:1.5;max-width:60ch}
+.verdictSub{color:var(--muted);font-size:15px;line-height:1.5;max-width:60ch;margin-top:8px}
+.ord{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px}
+.ord .amt{color:var(--pill-neu-ink);font-family:var(--mono)}
+.ord small{flex-basis:100%;font-size:var(--fs-small);color:var(--muted)}
 
 /* ── 行動清單 ─────────────────────────────────────────────── */
 #sugBox{display:grid;gap:10px;grid-template-columns:1fr 1fr}
@@ -206,7 +210,7 @@ textarea{height:auto;padding:10px 11px;line-height:1.5;resize:vertical}
 .morelink:hover{color:var(--text)}
 /* 持倉卡的第二行:成本與未實現損益 */
 .hcost{display:flex;justify-content:space-between;color:var(--muted);font-size:var(--fs-small);
-  font-family:var(--mono);font-variant-numeric:tabular-nums;margin-top:4px}
+  font-family:var(--mono);font-variant-numeric:tabular-nums;margin-top:10px}
 input:focus-visible,select:focus-visible,button:focus-visible,nav a:focus-visible{
   outline:2px solid var(--accent);outline-offset:2px}
 label{font-size:var(--fs-small);color:var(--muted);display:block;margin:16px 0 8px}
@@ -286,6 +290,17 @@ button.wide{width:100%}
   .mark,.scope{display:none}
   main{padding:var(--pad) var(--pad) 84px}
   .holds,.grid2,.sec-row,#sugBox{grid-template-columns:1fr}
+  /* 隱藏數據的按鈕和標題同一排,不再自己佔掉一排 */
+  .wrap{position:relative}
+  .privacybar{position:absolute;right:0;top:0;margin:0}
+  #privacyHint{display:none}
+  .titlebar .lead{min-width:100%}
+  .titlebar h1{min-height:48px;padding-right:140px}
+  .hrow{flex-wrap:nowrap}
+  .hname{min-width:0}
+  .hval{white-space:nowrap}
+  .hcost span:last-child{margin-left:auto}
+  #unitBox{grid-template-columns:1fr 1fr;align-items:end}
   .strip{grid-template-columns:1fr 1fr}
   .strip>div{border-left:0;border-top:1px solid var(--rule);padding:12px 0}
   .strip>div:nth-child(2){border-left:1px solid var(--rule);padding-left:18px}
@@ -334,42 +349,125 @@ summary{cursor:pointer;min-height:40px;padding:8px 0;font-size:14px}
 summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .checklist{padding-left:22px;color:var(--muted);font-size:14px;line-height:1.9}
 .privacybar{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;color:var(--muted)}
-body.private #sugBox,body.private #verdictSub,body.private #heroV,body.private #heroCash,body.private #heroDd,body.private #ddFill,body.private #tmark,body.private #view-hold>.card,body.private #holdCards,body.private #holdPnl,body.private #view-set .stack,body.private #view-more .stack{visibility:hidden!important}
+body.private #sugBox,body.private #verdictSub,body.private #heroV,body.private #heroCash,body.private #heroDd,body.private #ddFill,body.private #tmark{visibility:hidden!important}
+body.private #holdBody,body.private #holdPnl,body.private #view-set .stack,body.private #view-more .stack{display:none!important}
+#privacyNote{display:none}
+body.private #privacyNote{display:block;margin-bottom:var(--gap)}
 body.private #toast,body.private #heroTc,body.private #heroMiss,body.private #dataHealth span:first-of-type{visibility:hidden!important}
 .privacy-verdict{display:none;font-size:var(--fs-title);font-weight:700}
 body.private #verdict{display:none}
 body.private .privacy-verdict{display:block}
-.verdictCard{border-top:2px solid var(--accent)}
+.verdictCard{border-top:2px solid var(--control)}
+.verdictCard:has(.verdict.act),#rbHead.verdictCard{border-top-color:var(--accent)}
+.verdictCard:has(.verdict.warn){border-top-color:var(--warning)}
+.verdictCard:has(.verdict.bad),#rbHead.verdictCard.warn,#rbHead.verdictCard.bad{border-top-color:var(--negative)}
+.card.act-card{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between}
 .hrow,.hsub,.hcost,.hfoot{flex-wrap:wrap}
 .hname,.stamp,.note{overflow-wrap:anywhere}
 /* ── 模擬機器人 ─────────────────────────────────────────────── */
 .simtag{border:1px solid var(--warning);color:var(--pill-warn-ink);background:var(--pill-warn-bg)}
 #view-robot .card{margin-bottom:var(--gap)}
-.rb-chart{position:relative}
-.rb-chart svg{display:block;width:100%;height:240px;overflow:visible}
-.rb-chart path{fill:none;stroke-width:1.5;vector-effect:non-scaling-stroke}
-.rb-axis{display:flex;justify-content:space-between;font:var(--fs-small)/1.5 var(--mono);color:var(--muted);margin-top:8px}
-.rb-tip{min-height:22px;font:var(--fs-small)/1.6 var(--mono);color:var(--muted);margin-bottom:8px}
+.rb-next{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule);font-size:var(--fs-small);color:var(--muted)}
+
+.rb-next b{color:var(--text);font-weight:500;margin-right:12px}
+.rb-pend{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-top:18px}
+.rb-pend small{color:var(--muted)}
+/* 走勢圖用實際像素畫,不拉伸:記號與文字才不會變形 */
+.rb-chart{position:relative;touch-action:pan-y;outline-offset:4px;border-radius:4px}
+.rb-chart:focus-visible{outline:2px solid var(--accent)}
+.rb-chart svg{display:block;width:100%}
+.rb-chart text{font:var(--fs-small) var(--mono);fill:var(--muted)}
+.rb-chart .ln{fill:none;stroke-width:1.5;stroke-linejoin:round}
+.rb-read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 24px;margin-bottom:14px;font-family:var(--mono);font-size:var(--fs-body)}
+.rb-read span{display:block;font:var(--fs-small)/1.5 var(--sans);color:var(--muted)}
+.rb-read .dot{width:14px;height:2px;border-radius:0;vertical-align:middle}
+.rb-key{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:var(--fs-small);color:var(--muted)}
+.rb-key i{display:inline-block;width:12px;height:10px;margin-right:6px;background:var(--raised);border:1px solid var(--control)}
+/* 配置:同一把尺,填滿=目前,白刻度=目標 */
+.rb-al{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) 132px 78px;gap:6px 18px;align-items:center;padding:11px 0;border-top:1px solid var(--rule)}
+.rb-al:first-of-type{border-top:0}
+.rb-al .wtrack{margin:0}
+.rb-al .sub{margin-left:10px}
+.rb-al .n{white-space:nowrap;font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.rb-al small,.rb-list small{font-size:var(--fs-small);color:var(--muted);overflow-wrap:anywhere}
+.rb-al b,.rb-list b{font-weight:500}
+.rb-al .full{grid-column:1 / -1}
+.rb-alh{color:var(--muted);font-size:var(--fs-small);padding:0 0 8px}
+.rb-alh+.rb-al{border-top:1px solid var(--rule)}
+.rb-split{display:flex;flex-wrap:wrap;gap:12px 40px;margin-top:16px;padding-top:14px;border-top:1px solid var(--rule);font-family:var(--mono)}
+.rb-split:empty{display:none}
+.rb-split span,.rb-split small{display:block;font:var(--fs-small)/1.6 var(--sans);color:var(--muted)}
+/* 交易:一天一組,原因寫在日期旁邊,不必每一筆重讀 */
+.rb-day{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 24px;padding:16px 0;border-top:1px solid var(--rule)}
+.rb-day:first-child{border-top:0;padding-top:0}
+.rb-day h3{font:500 var(--fs-body)/1.5 var(--mono)}
+.rb-day p{font-size:var(--fs-small);color:var(--muted);line-height:1.6}
+.rb-t{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:0 10px;padding:7px 0}
+.rb-t+.rb-t{border-top:1px solid var(--rule)}
+.rb-t .r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.rb-t small{font-size:var(--fs-small);color:var(--muted)}
+.rb-t b{font-weight:500}
+.rb-t p{grid-column:2 / -1;font-size:var(--fs-small);color:var(--muted);line-height:1.6}
+.rb-t p:not(.mono){color:var(--pill-neu-ink)}
+.rb-th{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-bottom:20px}
+.rb-filter{display:flex;gap:12px;flex-wrap:wrap}
+.rb-filter select{width:auto;min-width:150px}
 .rb-list>div{display:grid;grid-template-columns:1fr auto;gap:2px 16px;padding:12px 0;border-top:1px solid var(--rule)}
 .rb-list>div:first-child{border-top:0}
-.rb-list b{font-weight:500}
 .rb-list .r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
-.rb-list small{font-size:var(--fs-small);color:var(--muted);overflow-wrap:anywhere}
-.rb-list .full{grid-column:1 / -1}
 .rb-pool>div{grid-template-columns:1fr auto auto;align-items:center}
+.rb-gh{margin:20px 0 6px}
 .rb-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 24px}
 .rb-set a{color:var(--muted)}
 .rb-row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
 .rb-row>div{flex:1 1 180px}
 .rb-row label{margin-top:0}
 .rb-more{margin-top:12px}
-body.private #view-robot .rb-private{visibility:hidden!important}
+/* 啟用前 */
+.rb-start{display:grid;gap:var(--gap);grid-template-columns:1fr 1fr;align-items:start}
+#view-robot .rb-start .card{margin-bottom:0}
+.rb-start fieldset{border:0;margin:20px 0}
+.rb-start legend{font-size:var(--fs-small);color:var(--muted)}
+.rb-opt{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px 0;border-bottom:1px solid var(--rule);cursor:pointer}
+.rb-opt input{width:18px;height:18px;margin-top:3px;flex:none;accent-color:var(--accent)}
+.rb-opt b{display:block;font-size:var(--fs-body);font-weight:500;color:var(--text)}
+.rb-opt:has(:checked){border-bottom-color:var(--accent)}
+.rb-steps{list-style:none;counter-reset:s;margin-top:4px}
+.rb-steps li{counter-increment:s;display:grid;grid-template-columns:24px 1fr;padding:12px 0;border-top:1px solid var(--rule)}
+.rb-steps li:first-child{border-top:0}
+.rb-steps li::before{content:counter(s);font-family:var(--mono);color:var(--muted);grid-row:1 / 3}
+.rb-steps li.on::before,.rb-steps li.on b{color:var(--accent)}
+.rb-steps b{font-weight:500}
+.rb-steps span{font-size:var(--fs-small);color:var(--muted);line-height:1.6}
+.rb-names{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:0 20px}
+.rb-names li{padding:7px 0;border-top:1px solid var(--rule);min-width:0}
+.rb-names b{display:block;font:500 var(--fs-body)/1.4 var(--mono)}
+.rb-names small{font-size:var(--fs-small);color:var(--muted)}
+body.private #view-robot .rb-private{display:none}
+[hidden]{display:none!important}
+@media(max-width:900px){
+  .rb-start{grid-template-columns:1fr}
+  .rb-alh{display:none}
+  .rb-filter{width:100%}
+  .rb-filter select{flex:1;min-width:0}
+  .rb-al{grid-template-columns:1fr auto;gap:8px 14px}
+  .rb-al>:first-child,.rb-al .wtrack{grid-column:1 / -1}
+  .rb-al>:first-child{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
+  .rb-al .sub{margin-left:auto}
+  .rb-al .n:nth-child(3){text-align:left}
+  #view-robot .acts .stamp{flex:1}
+  #view-robot .acts button{flex:none}
+  .rb-day{grid-template-columns:1fr}
+  .rb-read{grid-template-columns:1fr 1fr;gap:4px 12px}
+  .rb-read span{white-space:nowrap}
+  .rb-read>div:first-child{grid-column:1 / -1}
+}
 </style></head>
 <body><div class="shell">
 
 <nav aria-label="主要導覽">
   <span class="mark"><b>2x</b><span>配置台</span></span>
-  <a href="#" data-v="today" class="on">今日</a>
+  <a href="#" data-v="today" class="on" aria-current="page">今日</a>
   <a href="#" data-v="hold">持倉</a>
   <a href="#" data-v="set">設定</a>
   <a href="#" data-v="robot">機器人</a>
@@ -378,19 +476,18 @@ body.private #view-robot .rb-private{visibility:hidden!important}
 
 <main><div class="wrap"><div class="privacybar"><span id="privacyHint">資料留在本機瀏覽器</span><button class="sec" id="btnPrivacy" aria-pressed="false">隱藏個人數據</button></div>
 
+<div id="privacyNote" class="sug hold">分享模式：金額、股數與設定已收起來。按上面的「顯示個人數據」恢復。</div>
 <!-- ═══ 今日 ═══ -->
 <div id="saveWarn" class="sug block" role="alert" style="margin-bottom:var(--gap)" hidden>瀏覽器存不進資料（容量已滿或無痕模式）。畫面上的變更還沒有存起來，請先到「備份與進階」匯出一份。</div>
 <div class="view active" id="view-today">
   <div class="titlebar">
-    <div class="lead"><h1>本月檢查</h1><div class="heroSub">先確認資料，再看結論，最後核對成交。</div></div>
+    <div class="lead"><h1>本月檢查</h1></div>
     <div class="acts">
       <span class="stamp" id="heroAsof">資料日期 —</span>
-      <button class="sec" id="btnRefresh">更新</button>
       <button id="btnCheck">執行月度檢查</button>
     </div>
   </div>
 
-  <div class="health" id="dataHealth" role="status"><strong>資料健康</strong><span>等待市場資料</span></div>
   <!-- 一句話結論。原本要讀完整張訂單清單才知道這個月要不要動。 -->
   <div class="verdictCard">
     <div class="vhead"><span class="pill" id="lampPill">連線中…</span></div>
@@ -398,9 +495,11 @@ body.private #view-robot .rb-private{visibility:hidden!important}
     <div class="verdict" id="verdict">讀取中</div>
     <div class="verdictSub" id="verdictSub">正在向資料來源要市場訊號</div>
     <div id="sugBox"></div>
+    <div id="emptyAct" style="margin-top:20px" hidden><button type="button" data-v="set">貼上券商庫存</button></div>
   </div>
+  <div class="health" id="dataHealth" role="status"><strong>資料健康</strong><span>等待市場資料</span></div>
 
-  <div class="card" style="margin-bottom:var(--gap)">
+  <div class="card" id="heroCard" style="margin-bottom:var(--gap)">
     <div class="strip lead" style="--n:3">
       <div><label>組合總值</label><b class="big" id="heroV">—</b><small id="heroMiss"></small></div>
       <div><label>現金 / 目標</label><b class="big"><span id="heroCash">—</span><small>%</small><span class="sep">/</span><span id="heroTc">20</span><small>%</small></b></div>
@@ -432,19 +531,23 @@ body.private #view-robot .rb-private{visibility:hidden!important}
       <div><label>00653L 扳機</label><b id="vTrip" style="font-size:var(--fs-body)">—</b><small id="vTripSub">Brent&gt;90 且 INR&gt;96</small></div>
     </div>
   </div>
+  <details class="guide"><summary>月檢與成交核對清單</summary><ol class="checklist"><li>先更新完整庫存、成本與台幣／美元現金；轉入轉出資金後檢查峰值。</li><li>確認資料日期與健康摘要，再執行月度檢查。</li><li>至券商核對買賣方向、股數、溢價與可用資金；此頁不送單。</li><li>成交後依實際股數與剩餘現金校正；未成交不要套用。最後到備份與進階匯出備份。</li></ol></details>
+  <details class="guide"><summary>怎麼看風險旗標、2 倍是什麼意思</summary>
   <div class="context-grid">
     <section class="card"><h2>如何解讀風險旗標</h2><p>正常期表示策略允許檢查配置，不代表市場安全。趨勢、波動與持倉偏離共同決定本月動作；以執行月度檢查的結果為準。</p></section>
     <section class="card"><h2>2 倍是每日目標</h2><p>持有多日的報酬受每日複利與波動路徑影響，不等於指數期間報酬的兩倍。不同 ETF 也可能持有重疊曝險。</p><p><a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-alerts/sec" target="_blank" rel="noopener noreferrer">槓桿 ETF 說明 · SEC</a></p></section>
   </div>
-  <details class="guide"><summary>月檢與成交核對清單</summary><ol class="checklist"><li>先更新完整庫存、成本與台幣／美元現金；轉入轉出資金後檢查峰值。</li><li>確認資料日期與健康摘要，再執行月度檢查。</li><li>至券商核對買賣方向、股數、溢價與可用資金；此頁不送單。</li><li>成交後依實際股數與剩餘現金校正；未成交不要套用。最後到備份與進階匯出備份。</li></ol></details>
+  </details>
 </div>
 
 <!-- ═══ 持倉 ═══ -->
 <div class="view" id="view-hold">
   <div class="titlebar"><div class="lead">
     <h1>持倉</h1>
-    <div class="heroSub" id="holdPnl">白刻度是目標權重,橘色代表偏離超過容忍帶</div>
+    <div class="heroSub" id="holdPnl"></div>
   </div></div>
+  <div class="card act-card" id="holdEmpty" hidden><div><h3>還沒有持倉</h3><div class="note" style="margin-top:6px">貼上券商庫存或填入現金，這裡就會顯示每一檔的市值、比重和離目標多遠。</div></div><button type="button" data-v="set">貼上券商庫存</button></div>
+  <div id="holdBody">
 
   <div class="card" style="margin-bottom:var(--gap)">
     <div class="alloc"><div id="aCore" style="background:var(--positive);width:0"></div><div id="aSat" style="background:var(--muted);width:0"></div><div id="aCash" style="background:var(--control);width:0"></div></div>
@@ -459,7 +562,7 @@ body.private #view-robot .rb-private{visibility:hidden!important}
 
   <div class="card" style="margin-bottom:var(--gap)">
     <div class="hrow"><div class="hname">現金 <span class="nm">定存 / 貨幣基金</span></div><div class="hval" id="cashVal">—</div></div>
-    <div class="hsub"><span id="cashPct">— / 20%</span><span>白刻度 = 目標</span></div>
+    <div class="hsub"><span id="cashPct">— / 20%</span><span>白線是目標</span></div>
     <div class="wtrack"><div class="wfill" id="cashFill"></div><div class="wtick" id="cashTick"></div></div>
   </div>
 
@@ -470,6 +573,7 @@ body.private #view-robot .rb-private{visibility:hidden!important}
       <div style="display:flex;align-items:flex-end"><button class="sec wide" id="btnAdd">算這筆錢該怎麼分</button></div>
     </div>
     <div id="addOut"></div>
+  </div>
   </div>
 </div>
 
@@ -498,7 +602,7 @@ body.private #view-robot .rb-private{visibility:hidden!important}
     <div class="sec-row">
       <div class="lab"><b>手動校正</b>實際成交與建議不同時改這裡。</div>
       <div class="card">
-        <label>持有數(股)</label>
+        <h3>持有數（股）</h3>
         <div class="grid2" id="unitBox"></div>
         <div class="grid2" style="margin-top:4px">
           <div><label for="cashTWD">現金 TWD(萬)</label><input id="cashTWD" type="number" value="0"></div>
@@ -633,17 +737,22 @@ if(!window.ETFEngine){
 }
 const EG=window.ETFEngine;
 const P=EG.PARAMS;
+/* 儲存格式的預設欄位。開機與跨分頁同步共用:合法的備份可以省略欄位 */
+function normalize(o){
+  o.units=o.units||{};o.cost=o.cost||{};o.prem=o.prem||{};o.log=o.log||[];o.peak=Number.isFinite(o.peak)?o.peak:0;
+  o.tierTc=Number.isFinite(o.tierTc)?o.tierTc:P.BASE;
+  o.worker=o.worker||"https://green-term-c0ddetf2x-worker.marschannewtag.workers.dev";
+  /* 只有「一檔有效標的都沒有」才回退預設值——清空第一列不該把整份清單洗掉 */
+  if(!Array.isArray(o.inst)||!o.inst.some(EG.hasId))o.inst=DEFAULT_INST.map(function(x){return Object.assign({},x)});
+  return o;
+}
 let S;
 try{S=JSON.parse(localStorage.getItem("etf2x")||"{}")}catch(e){
   try{localStorage.setItem("etf2x.corrupt."+Date.now(),localStorage.getItem("etf2x"))}catch(_){ }
   S={};setTimeout(function(){toast("儲存資料毀損,已隔離備份並以預設值啟動")},0);
 }
 if(!S||typeof S!=="object"||Array.isArray(S))S={};
-S.units=S.units||{};S.cost=S.cost||{};S.prem=S.prem||{};S.log=S.log||[];S.peak=Number.isFinite(S.peak)?S.peak:0;
-S.tierTc=Number.isFinite(S.tierTc)?S.tierTc:P.BASE;
-S.worker=S.worker||"https://green-term-c0ddetf2x-worker.marschannewtag.workers.dev";
-/* 只有「一檔有效標的都沒有」才回退預設值——清空第一列不該把整份清單洗掉 */
-if(!Array.isArray(S.inst)||!S.inst.some(EG.hasId))S.inst=DEFAULT_INST.map(function(x){return Object.assign({},x)});
+normalize(S);
 const INST=S.inst;
 const LIVE=function(){return EG.live(INST)};
 const INV=function(){return EG.weightSum(INST)};
@@ -681,8 +790,11 @@ function syncTabs(){
   const t=localStorage.getItem("etf2x");
   if(!t||t===savedText)return;
   let o;try{o=JSON.parse(t)}catch(e){return}
-  if(!o||!Array.isArray(o.inst))return;
-  savedText=t;
+  if(!o||typeof o!=="object"||Array.isArray(o))return;
+  savedText=t;normalize(o);
+  /* 紀錄、最高點與分層是對方月檢時自動寫的,安靜跟上就好,不動畫面上的訂單與表單 */
+  const core=function(x){return JSON.stringify(Object.keys(x).sort().filter(function(k){return ["log","peak","tierTc"].indexOf(k)<0}).map(function(k){return [k,x[k]]}))};
+  if(core(o)===core(S)){S.log=o.log;S.peak=o.peak;S.tierTc=o.tierTc;renderLog();return}
   INST.splice.apply(INST,[0,INST.length].concat(o.inst));
   Object.keys(S).forEach(function(k){delete S[k]});
   Object.assign(S,o,{inst:INST});
@@ -696,10 +808,11 @@ let marketLoadState="idle";
    所以綁在 [data-v] 上。「更多」沒有自己的頁籤,高亮留給「設定」。 */
 function go(v){
   const on=v==="more"?"set":v;
-  document.querySelectorAll("nav a").forEach(function(x){x.classList.toggle("on",x.dataset.v===on)});
+  document.querySelectorAll("nav a").forEach(function(x){x.classList.toggle("on",x.dataset.v===on);if(x.dataset.v===on)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});
   document.querySelectorAll(".view").forEach(function(x){x.classList.remove("active")});
   $("view-"+v).classList.add("active");
   window.scrollTo(0,0);
+  if(v==="robot"&&go.robot)go.robot();
 }
 window.addEventListener("storage",function(e){if(e.key==="etf2x")syncTabs()});
 document.querySelectorAll("[data-v]").forEach(function(a){
@@ -707,7 +820,7 @@ document.querySelectorAll("[data-v]").forEach(function(a){
 });
 /* 「手動校正持有數」的欄位以標的代碼為 key,只有代碼變動時才需要重建 */
 function renderUnits(){
-  $("unitBox").innerHTML=LIVE().map(function(i){return '<div><label>'+esc(i.id)+'</label><input data-u="'+esc(i.id)+'" type="number" value="'+(S.units[i.id]||0)+'"></div>'}).join("");
+  $("unitBox").innerHTML=LIVE().map(function(i){return '<div><label for="u_'+esc(i.id)+'">'+esc(i.id)+' <span class="unit">'+esc(i.name)+'</span></label><input id="u_'+esc(i.id)+'" inputmode="numeric" min="0" data-u="'+esc(i.id)+'" type="number" value="'+(S.units[i.id]||0)+'"></div>'}).join("");
 }
 /* 把相對權重換算成實際佔比。除以總和、扣掉基準現金——兩步都是引擎的
    targetWeight 在做的事,這裡只是把同一個函式的結果印出來,不另算一次。 */
@@ -748,11 +861,11 @@ function initUI(){
   var ib="";
   INST.forEach(function(i,ix){
     ib+='<div class="instrow">'
-      +'<input data-if="id" data-ix="'+ix+'" value="'+esc(i.id)+'" placeholder="代碼">'
-      +'<input data-if="name" data-ix="'+ix+'" value="'+esc(i.name)+'" placeholder="名稱">'
-      +'<input data-if="tgt" data-ix="'+ix+'" type="number" step="0.1" value="'+(+((i.tgt||0)*100).toFixed(1))+'" placeholder="%">'
-      +'<select data-if="pocket" data-ix="'+ix+'"><option value="core"'+(i.pocket==="core"?" selected":"")+'>核心</option><option value="sat"'+(i.pocket!=="core"?" selected":"")+'>衛星</option></select>'
-      +'<button class="sec" data-del="'+ix+'">刪除</button></div>';
+      +'<input aria-label="代碼" data-if="id" data-ix="'+ix+'" value="'+esc(i.id)+'" placeholder="代碼">'
+      +'<input aria-label="'+esc(i.id)+' 名稱" data-if="name" data-ix="'+ix+'" value="'+esc(i.name)+'" placeholder="名稱">'
+      +'<input aria-label="'+esc(i.id)+' 目標權重百分比" inputmode="decimal" data-if="tgt" data-ix="'+ix+'" type="number" step="0.1" value="'+(+((i.tgt||0)*100).toFixed(1))+'" placeholder="%">'
+      +'<select aria-label="'+esc(i.id)+' 核心或衛星" data-if="pocket" data-ix="'+ix+'"><option value="core"'+(i.pocket==="core"?" selected":"")+'>核心</option><option value="sat"'+(i.pocket!=="core"?" selected":"")+'>衛星</option></select>'
+      +'<button class="sec" aria-label="刪除 '+esc(i.id)+'" data-del="'+ix+'">刪除</button></div>';
   });
   $("instBox").innerHTML=ib;
   $("instBox").querySelectorAll("[data-if]").forEach(function(e){e.addEventListener("change",function(ev){
@@ -762,7 +875,7 @@ function initUI(){
     else i[e.dataset.if]=e.value.trim();
     /* 只在未設定時補預設值。原本無條件寫 "tw",會把匯入的美股標的
        在使用者編輯任一欄位時改成台股來源,報價從此抓不到 */
-    i.src=i.src||"tw";save();renderWeights();dropPlan();
+    i.src=i.src||"tw";save();renderWeights();dropPlan();render(false);
     /* 不可在此重繪 instBox:change 是失焦時才觸發,整區重建會把使用者
        剛 tab 進去的下一個欄位一起摧毀,導致無法用鍵盤走完一列 */
     if(e.dataset.if==="id"){e.value=i.id;renderUnits()}
@@ -778,7 +891,7 @@ function initUI(){
 }
 function readUI(){
   S.worker=$("cfgW").value.trim().replace(/\/+$/,"");
-  S.cashTWD=Math.round((+$("cashTWD").value||0)*10)*1000;S.cashUSD=+$("cashUSD").value||0;
+  S.cashTWD=Math.max(0,Math.round((+$("cashTWD").value||0)*10)*1000);S.cashUSD=Math.max(0,+$("cashUSD").value||0);
   document.querySelectorAll("[data-u]").forEach(function(e){S.units[e.dataset.u]=Math.max(0,Math.floor(+e.value||0))});save();
 }
 async function j(p){const r=await fetch(S.worker+p,{signal:AbortSignal.timeout(15000),cache:"no-store"});if(!r.ok)throw p+" "+r.status;return r.json()}
@@ -854,7 +967,7 @@ function engCtx(){return{inst:INST,units:S.units,cost:S.cost,prem:S.prem,prices:
    會算出偏小的目標股數,等於要你賣掉本來該留的部位。 */
 function capNow(){
   const t=totals();
-  if(t.miss)return{v:null,why:"有標的抓不到報價,組合總值會算少。請先按「更新」。"};
+  if(t.miss)return{v:null,why:"有標的抓不到報價,組合總值會算少。請先到「今日」按「執行月度檢查」。"};
   if(!(t.V>0))return{v:null,why:"組合總值是 0。先到設定頁貼上券商庫存,或填入現金。"};
   return{v:t.V,why:null};
 }
@@ -877,7 +990,7 @@ function renderHealth(){
   health.replaceChildren();
   const label=document.createElement("strong");label.textContent="資料健康";health.append(label);
   const detail=document.createElement("span");
-  detail.textContent=marketLoadState==="idle"&&!sigBad(Q.sig)?"市場訊號已載入；完整報價請按「更新」"
+  detail.textContent=marketLoadState==="idle"&&!sigBad(Q.sig)?"市場訊號已載入；完整報價請按「執行月度檢查」"
     :reasons.length?reasons.join(" / "):"月檢資料閘門已通過 · 不代表無投資風險";
   health.append(detail);
   const hb=document.createElement("span");
@@ -906,6 +1019,7 @@ function setPrem(id,v){
 }
 function render(mutate){
   renderHealth();
+  showEmpty();
   $("vixLabel").textContent="VIX · 門檻 "+P.VIX_THRESHOLD;
   /* 加碼分配是對「當下持倉」算的,持倉或報價一變就作廢。留在畫面上
      會被當成還有效的建議,所以每次重繪都清掉,由按鈕重新寫入。 */
@@ -958,10 +1072,11 @@ function render(mutate){
   const ddPct=Math.min(Math.abs(Math.min(dd,0))/0.60*100,100);
   $("tmark").style.left=ddPct+"%";$("ddFill").style.width=ddPct+"%";
   $("vSMA").textContent=fmt(spxL)+" / "+fmt(spxM);
-  $("vSMAsub").textContent=spx.below?"跌破均線"
-    :((Number.isFinite(spxL)&&fin(spxM))?"站上均線 +"+((spxL/spxM-1)*100).toFixed(1)+"%":"—");
+  /* 貼著均線時四捨五入會變成同一個數字,所以差距寫到小數兩位 */
+  const gap=Number.isFinite(spxL)&&fin(spxM)?(spxL/spxM-1)*100:null;
+  $("vSMAsub").textContent=gap==null?(spx.below?"跌破均線":"—"):(spx.below?"跌破均線 ":"站上均線 +")+gap.toFixed(2)+"%";
   $("vVIX").textContent=Number.isFinite(vixL)?vixL.toFixed(2):"—";
-  $("vVIXsub").textContent=typeof vix.above!=="boolean"?"資料暫缺":vix.above?"超過門檻":"低於門檻";
+  $("vVIXsub").textContent=typeof vix.above!=="boolean"?"資料暫缺":(vix.above?"超過門檻 ":"低於門檻 ")+Math.abs(vixL-P.VIX_THRESHOLD).toFixed(1)+" 點";
   $("vFX").textContent=fin(Q.fx)?Q.fx.toFixed(3):"—";
   if(s.tripwire&&s.tripwire.brent!=null){
     const tp=s.tripwire;
@@ -976,6 +1091,8 @@ function render(mutate){
   /* 持倉頁 */
   let coreV=0,satV=0;
   let cards="";
+  /* 全部卡片用同一把尺,長度才能互相比;上限跟著最大的比重走,超過 40% 也不會被截掉 */
+  const scale=Math.max.apply(null,[0.40].concat(LIVE().map(function(i){const v=valTWD(i);return Math.max(EG.targetWeight(i,tc,INST)||0,fin(V)&&v!=null?v/V:0)*1.05})));
   for(const i of LIVE()){
     const p=Q.px[i.id],v=valTWD(i),w=(fin(V)&&v!=null)?v/V:null;
     if(v!=null){if(i.pocket==="core")coreV+=v;else satV+=v}
@@ -983,15 +1100,14 @@ function render(mutate){
     const off=(w!=null)&&EG.offBand(w,tg);
     const prem=S.prem[i.id];
     const pl=EG.pnlOf(i,S.units,S.cost,Q.px,Q.fx);
-    const scale=0.40;
     cards+='<div class="hcard"><div class="hrow"><div class="hname">'+esc(i.id)+'<span class="nm">'+esc(i.name)+'</span><span class="chip">'+(i.pocket==="sat"?"衛星":"核心")+'</span></div><div class="hval">'+(v==null?"—":fmt(v))+'</div></div>'
       +'<div class="hsub"><span>'+fmt(S.units[i.id]||0)+' 股 @ '+(fin(p)?fmt(p,2):"—")+'</span><span class="'+(off?"wn":"")+'">'+(w==null?"—":(w*100).toFixed(1))+'% / '+(tg*100).toFixed(1)+'%</span></div>'
-      +'<div class="wtrack"><div class="wfill'+(off?" off":"")+'" style="width:'+(w==null?0:Math.min(w/scale*100,100))+'%"></div><div class="wtick" style="left:'+Math.min(tg/scale*100,100)+'%"></div></div>'
+      +'<div class="wtrack"><div class="wfill'+(off?" off":"")+'" style="width:'+(w==null?0:w/scale*100)+'%"></div><div class="wtick" style="left:'+Math.min(tg/scale*100,100)+'%"></div></div>'
       +'<div class="hcost"><span>'+(pl.cost==null?"成本 —":"成本 "+fmt(pl.cost)+" · 均價 "+fmt(pl.cost/(S.units[i.id]||1),2))+'</span>'
-      +'<span class="'+(pl.pnl==null?"":(pl.pnl>=0?"pos":"neg"))+'">'
+      +'<span style="color:var(--text)">'
       +(pl.pnl==null?"損益 —":(pl.pnl>=0?"+":"")+fmt(pl.pnl)
         +(pl.pct==null?"":" ("+(pl.pnl>=0?"+":"")+(pl.pct*100).toFixed(2)+"%)"))+'</span></div>'
-      +'<div class="hfoot"><span>溢價% <input data-p="'+esc(i.id)+'" value="'+esc(prem==null?"":prem)+'" placeholder="—"></span><span>'+(off?"超出容忍帶":"容忍帶內")+'</span></div></div>';
+      +'<div class="hfoot"><span>溢價% <input inputmode="decimal" aria-label="'+esc(i.id)+' 溢價百分比" data-p="'+esc(i.id)+'" value="'+esc(prem==null?"":prem)+'" placeholder="—"></span><span>'+(off?"超出容忍帶":"容忍帶內")+'</span></div></div>';
   }
   $("holdCards").innerHTML=cards;
   /* 成本未知的標的不計入總損益,並在句子裡說出來——不要悄悄少算 */
@@ -1011,10 +1127,17 @@ function render(mutate){
   $("cashTick").style.left=Math.min(tc/0.6*100,100)+"%";
   return{V:V,cash:cash,cf:cf,tc:tc,dd:dd,risk:risk,miss:t.miss};
 }
+/* 沒有持倉也沒有現金:一排 0 沒有意義,直接給下一步 */
+function showEmpty(){
+  const empty=!LIVE().some(function(i){return S.units[i.id]>0})&&!(S.cashTWD>0)&&!(S.cashUSD>0);
+  if(!empty&&$("emptyAct").hidden===false)setVerdict("持倉已填入","請執行月度檢查，看這個月要不要動。","");
+  $("emptyAct").hidden=!empty;$("heroCard").hidden=empty;$("holdBody").hidden=empty;$("holdEmpty").hidden=!empty;
+}
 /* 引擎回傳結構化訂單,這裡負責轉成畫面上的字串 */
+const orderRow=function(id,buy,n,amt,more){
+  return "<div class='ord'><span>"+esc(id)+(buy?" 買入 ":" 賣出 ")+fmt(n)+" 股</span><span class='amt'>約 "+fmt(amt)+" 元</span>"+(more?"<small>"+more+"</small>":"")+"</div>"};
 function orderText(o){
-  return esc(o.id)+(o.side==="buy"?" 買入 ":" 賣出 ")+fmt(o.shares)
-    +" 股(約 "+fmt(o.amount)+" TWD)"+(o.warn==="premium"?"(溢價超標,考慮緩買)":"");
+  return orderRow(o.id,o.side==="buy",o.shares,o.amount,o.warn==="premium"?"溢價超標，考慮緩買":"");
 }
 /* 講人話。引擎的 hold 訊息不能動——平價測試比對的就是那個字串——
    但抬頭這句是呈現層自己組的,可以寫成看得懂的樣子。 */
@@ -1066,7 +1189,7 @@ async function applyPlan(plan,tag){
 }
 async function runCheck(){
   readUI();
-  ["btnCheck","btnRefresh"].forEach(function(b){$(b).disabled=true});
+  $("btnCheck").disabled=true;
   $("btnCheck").textContent="抓價中…";
   marketLoadState="loading";
   renderHealth();
@@ -1101,7 +1224,7 @@ async function runCheck(){
       setVerdict("本月無動作",plan.hold);
     }else{
       const n=plan.orders.length;
-      setVerdict(plan.kind==="trim"?("風險期:減碼 "+n+" 筆"):("本月要下 "+n+" 筆單"),
+      setVerdict(plan.kind==="trim"?("風險期：減碼 "+n+" 筆"):("本月要下 "+n+" 筆單"),
         plan.head,plan.kind==="trim"?"bad":"act");
       html=plan.orders.map(function(o){return "<div class='sug "+(o.side==="sell"?"sell":"")+"'>"+o.m+"</div>"}).join("")
         +"<div style='margin-top:14px'><button id='btnApply'>已照單下單 → 一鍵套用持倉</button></div>";
@@ -1122,10 +1245,9 @@ async function runCheck(){
     log((fetched?"月檢處理錯誤：":"月檢連線錯誤：")+String(e));
     toast("失敗:"+e);
   }
-  finally{["btnCheck","btnRefresh"].forEach(function(b){$(b).disabled=false});$("btnCheck").textContent="執行月度檢查"}
+  finally{$("btnCheck").disabled=false;$("btnCheck").textContent="執行月度檢查"}
 }
 $("btnCheck").onclick=runCheck;
-$("btnRefresh").onclick=runCheck;
 $("btnAddInst").onclick=function(){INST.push({id:"",name:"",tgt:0.05,src:"tw",pocket:"sat"});save();initUI()};
 $("btnAuto").onclick=async function(){
   readUI();
@@ -1146,8 +1268,13 @@ $("btnAuto").onclick=async function(){
       log(sigErr?("自動分配中止:"+sigErr):"自動分配被風險閘門擋下");
       $("btnAuto").disabled=false;return;
     }
-    const bad=LIVE().filter(function(i){return !fin(Q.px[i.id])});
-    if(bad.length||!fin(Q.fx)){toast("報價不完整("+bad.map(function(i){return i.id}).join(",")+"),中止");$("btnAuto").disabled=false;return}
+    /* 和月檢同一道閘門:缺價、匯率無效、市場資料過期都不可以產生訂單 */
+    const blockers=EG.gateReasons(engCtx(),Q.sig,todayTPE());
+    if(blockers.length){
+      setVerdict("暫不分配","下面這幾道沒過。資料不完整時不猜，沒有更動任何紀錄。","warn");
+      $("sugBox").innerHTML=blockers.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
+      go("today");log("自動分配中止:"+blockers.join(" / "));$("btnAuto").disabled=false;return;
+    }
     const cap=capNow();
     if(cap.v==null){toast(cap.why);$("btnAuto").disabled=false;return}
     const capTWD=cap.v;
@@ -1162,8 +1289,7 @@ $("btnAuto").onclick=async function(){
       const du=sh-cur;
       plan0.units[i.id]=sh;spend+=sh*pt;
       if(du){same=false;
-        orders+="<div class='sug"+(du<0?" sell":"")+"'>"+esc(i.id)+(du>0?" 買入 ":" 賣出 ")+fmt(Math.abs(du))
-          +" 股(約 "+fmt(Math.abs(du)*pt)+" TWD @ "+fmt(Q.px[i.id],2)+")<br><span style='color:var(--muted);font-size:var(--fs-small)'>目前 "+fmt(cur)+" → 目標 "+fmt(sh)+" 股</span></div>";}
+        orders+="<div class='sug"+(du<0?" sell":"")+"'>"+orderRow(i.id,du>0,Math.abs(du),Math.abs(du)*pt,"每股 "+fmt(Q.px[i.id],2)+" · 目前 "+fmt(cur)+" → 目標 "+fmt(sh)+" 股")+"</div>";}
     }
     let html="<div class='sug hold'>依目標配置重分配你現在的 "+fmt(capTWD)+" TWD(持股市值 + 現金)。以下是<b>與目前持倉的差額</b>,請至券商執行;實際成交不同時至設定頁校正:</div>"
       +(same?"<div class='sug hold'>目前持倉已符合目標,無需交易。</div>":orders);
@@ -1205,8 +1331,7 @@ $("btnAdd").onclick=async function(){
   /* 只買不賣:這是「新的一筆錢放哪裡」,不是「現在的組合要不要重配」 */
   $("addOut").innerHTML="<div class='sug hold'>加碼 "+fmt(add)+" TWD,買進最缺的幾檔,"
     +"加碼後總值 "+fmt(r.V2)+" TWD、現金目標 "+(r.targetCash*100)+"%:</div>"
-    +r.orders.map(function(o){return "<div class='sug'>"+esc(o.id)+" 買入 "+fmt(o.shares)
-      +" 股(約 "+fmt(o.amount)+" TWD,佔缺口 "+(o.share*100).toFixed(0)+"%)</div>"}).join("")
+    +r.orders.map(function(o){return "<div class='sug'>"+orderRow(o.id,true,o.shares,o.amount,"佔缺口 "+(o.share*100).toFixed(0)+"%")+"</div>"}).join("")
     +"<div class='sug hold'>合計投入 "+fmt(r.spend)+" TWD,剩 "+fmt(r.left)
     +" TWD 留在現金(整股化與現金水位的餘數)。實際下單後至設定頁貼上券商庫存更新持股。</div>";
   log("加碼試算:"+fmt(add)+" TWD → "+r.orders.length+" 筆");
@@ -1523,10 +1648,10 @@ $("impFile").onchange=function(){
 };
 $("btnResetPeak").onclick=function(){
   if(!confirm("重設組合峰值與分層狀態?(大額入金、ETF 分割/反分割後使用)"))return;
-  S.peak=0;S.tierTc=P.BASE;save();dropPlan();toast("已重設,下次月檢重建峰值");log("維護:重設峰值與分層");
+  S.peak=0;S.tierTc=P.BASE;save();dropPlan();render(false);toast("已重設,下次月檢重建峰值");log("維護:重設峰值與分層");
 };
 function renderLog(){$("logBox").innerHTML=S.log.slice(0,40).map(function(l){return "<div class='log'>"+esc(l)+"</div>"}).join("")||"<div class='log'>尚無紀錄</div>"}
-initUI();
+initUI();showEmpty();
 document.addEventListener("change",function(e){
   if(!e.target.matches("input,select")||e.target.dataset.p||e.target.type==="file")return;
   /* 試算金額、貼上框不是持倉,改了不影響訂單 */
@@ -1544,11 +1669,14 @@ document.addEventListener("change",function(e){
   const KEY="etf2x.robot",R=window.ETFRobot,box=$("rbBody"),msg=$("rbMsg");
   /* 全頁的 change 監聽會呼叫 readUI() 寫回真實持倉,機器人頁的輸入不可以走到那裡 */
   $("view-robot").addEventListener("change",function(e){e.stopPropagation()});
-  const say=function(t,kind){msg.innerHTML=t?"<div class='sug "+(kind||"hold")+"' style='margin-bottom:var(--gap)'>"+esc(t)+"</div>":""};
+  const say=function(t,kind){msg.innerHTML=t?"<div class='sug "+(kind||"hold")+"' role='status' style='margin-bottom:var(--gap)'>"+esc(zh(t))+"</div>":""};
+  /* 核心的原因字串用半形標點(存檔裡也是),顯示時才換成全形 */
+  const zh=function(t){return String(t).replace(/,(?!\d{3})/g,"，").replace(/:(?!\d)/g,"：")};
   if(!R){say("機器人程式 engine/robot.js 載入失敗，這一頁暫停使用。其他頁不受影響。","block");return}
-  let raw=null,busy=false,allTrades=false,openSet=false;
-  const pct=function(x,d){return (x>=0?"+":"")+(x*100).toFixed(d==null?1:d)+"%"};
-  const md=function(d){return d?d.slice(5).replace("-","/"):"—"};
+  let raw=null,busy=false,okDay="",shape="",cfgShown="",daysShown=8;
+  const pct=function(x,d){return (x>=0?"+":"")+(x*100).toFixed(d==null?1:d)+"%"},p1=function(x){return (x*100).toFixed(1)+"%"};
+  const modeName=function(m){return m==="strong"?"強勢型":"均衡型"};
+  const span=function(a,b){return a.slice(0,4)===b.slice(0,4)?a+" – "+b.slice(5):a+" – "+b};
   function load(){
     const t=localStorage.getItem(KEY);
     if(!t)return null;
@@ -1557,18 +1685,18 @@ document.addEventListener("change",function(e){
     if(!why)return s;
     /* 損毀的存檔隔離備份,不悄悄當成新的一輪 */
     try{localStorage.setItem(KEY+".corrupt."+Date.now(),t);localStorage.removeItem(KEY)}catch(e){ }
-    say("機器人存檔無法使用("+why+")，已隔離備份。請重新啟用。","block");
+    say("機器人存檔無法使用("+why+")，已隔離備份。真實持倉不受影響。請重新啟用。","block");
     return null;
   }
   const store=function(s){
     try{localStorage.setItem(KEY,JSON.stringify(s))}
     catch(e){throw new Error("瀏覽器存不進資料（容量已滿或無痕模式），這次的變更沒有存起來")}
   };
-  /* 操作一律先重讀存檔再改:另一個分頁可能已經往前跑了 */
+  /* 操作一律先重讀存檔再改:另一個分頁可能已經往前跑了。回傳有沒有存成功 */
   function change(f){
-    const s=load();if(!s)return;
-    try{store(f(s))}catch(e){toast(String(e.message||e));return}
-    draw();run();
+    const s=load();if(!s){draw();return false}
+    try{store(f(s))}catch(e){toast(zh(e.message||e));return false}
+    draw();run();return true;
   }
   /* 回傳 {h:歷史} 或 {gone:來源有回應但說沒有這個代碼}。連線失敗兩者都沒有 */
   async function history(sym){
@@ -1599,6 +1727,7 @@ document.addEventListener("change",function(e){
   async function run(){
     if(busy)return;
     let st=load();if(!st){draw();return}
+    if(navigator.onLine===false){say("目前離線，先顯示上次的結果。紀錄不受影響，連上網路後按「更新」。","block");return}
     busy=true;$("rbUpdate").disabled=true;$("rbStamp").textContent="更新中…";
     try{
       /* 抓價途中可能有操作(或另一個分頁有操作)。多了標的,這一批價格就不完整:
@@ -1608,23 +1737,148 @@ document.addEventListener("change",function(e){
       while(st&&Object.keys(R.needed(st)).some(function(k){return !asked[k]}));
       if(st){
         const r=R.advance(st,raw);
-        if(r.error)say(r.error,"block");
-        else{store(r.state);say(r.ran.length>1?"已自動補算 "+r.ran.length+" 個交易日（"+md(r.ran[0])+"–"+md(r.ran[r.ran.length-1])+"）":"")}
+        if(r.error)say(r.lack&&r.lack.length>5&&!r.gone.length
+          ?"連不上資料來源，"+r.lack.length+" 項價格沒有抓到。沒有推進任何一天，紀錄不受影響。請稍後按「更新」。":r.error,"block");
+        else{
+          store(r.state);okDay=todayTPE();
+          const n=r.state.trades.length-st.trades.length;
+          say(r.ran.length>1?"已自動補算 "+r.ran.length+" 個交易日（"+span(r.ran[0],r.ran[r.ran.length-1])+"），"+(n?"成交 "+n+" 筆。":"沒有成交。"):"");
+        }
       }
-    }catch(e){say("更新失敗："+String(e.message||e),"block")}
+    }catch(e){say("更新失敗，紀錄停在上次的結果："+String(e.message||e),"block")}
     busy=false;$("rbUpdate").disabled=false;draw();
   }
   $("rbUpdate").onclick=run;
+  /* 打開這一頁才抓價補算。結果只由價格與操作日期決定,晚點打開不會不一樣 */
+  go.robot=function(){draw();if(okDay!==todayTPE())run()};
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden&&$("view-robot").classList.contains("active")&&okDay!==todayTPE())run();
+  });
   /* 另一個分頁動過機器人:重讀存檔重畫。不在這裡推進,否則兩邊會互相觸發 */
   window.addEventListener("storage",function(e){if(e.key===KEY&&!busy)draw()});
 
-  const field=function(s,v){
+  /* ── 走勢圖:用實際像素畫,不拉伸 ── */
+  let C=null;
+  function drawChart(st){
+    const el=$("rbChart"),W=el.clientWidth;
+    C=null;
+    const D=st.days.filter(function(d){return d.e!=null||d.b!=null}),n=D.length-1;
+    if(n<1){el.innerHTML="<div class='note' style='margin:0'>累積兩個交易日後開始畫走勢。</div>";$("rbRead").innerHTML="";$("rbKey").hidden=true;el.removeAttribute("tabindex");return}
+    if(!W)return;
+    $("rbKey").hidden=false;el.tabIndex=0;
+    const H=W<600?250:320,T=10,B=48,w=W-58,h=H-T-B,vals=[st.capital];
+    D.forEach(function(d){if(d.e!=null)vals.push(d.e);if(d.b!=null)vals.push(d.b)});
+    let lo=Math.min.apply(null,vals),hi=Math.max.apply(null,vals);
+    const gap=(hi-lo)||hi*0.02,mag=Math.pow(10,Math.floor(Math.log10(gap/4)));
+    const step=[1,2,2.5,5,10].map(function(k){return k*mag}).filter(function(s){return gap/s<=4.5})[0];
+    lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;if(hi===lo)hi=lo+step;
+    const X=function(i){return i/n*w},Y=function(v){return T+(hi-v)/(hi-lo)*h};
+    const money=function(v){return v>=1e8?+(v/1e8).toFixed(2)+"億":+(v/1e4).toFixed(2)+"萬"};
+    let s="",ix={};
+    for(let i=0;i<=n;i++){
+      ix[D[i].d]=i;
+      if(D[i].r!==1||(i&&D[i-1].r===1))continue;
+      let k=i;while(k<n&&D[k+1].r===1)k++;
+      s+="<rect x='"+X(i).toFixed(1)+"' y='"+T+"' width='"+Math.max(2,X(Math.min(k+1,n))-X(i)).toFixed(1)+"' height='"+h+"' fill='var(--raised)'/>";
+    }
+    for(let v=lo;v<=hi+step/2;v+=step)s+="<line x1='0' x2='"+w+"' y1='"+Y(v)+"' y2='"+Y(v)+"' stroke='var(--rule)'/><text x='"+W+"' y='"+(Y(v)+4)+"' text-anchor='end'>"+money(v)+"</text>";
+    s+="<line x1='0' x2='"+w+"' y1='"+Y(st.capital)+"' y2='"+Y(st.capital)+"' stroke='var(--muted)' stroke-dasharray='2 4'/>";
+    const path=function(k){let p="",up=true;D.forEach(function(d,i){
+      if(d[k]==null){up=true;return}
+      p+=(up?"M":"L")+X(i).toFixed(1)+" "+Y(d[k]).toFixed(1);up=false});return p};
+    s+="<path class='ln' d='"+path("b")+"' stroke='var(--muted)'/><path class='ln' d='"+path("e")+"' stroke='var(--positive)'/>";
+    const by={};
+    R.tradeDays(st).forEach(function(g){
+      by[g.d]=g;const i=ix[g.d];if(i==null)return;
+      const x=X(i),y=H-B+6,k=W<600?2.5:4;
+      if(g.sell)s+="<path d='M"+(x-k).toFixed(1)+" "+y+"h"+2*k+"l-"+k+" 6z' fill='var(--negative)'/>";
+      if(g.buy)s+="<path d='M"+(x-k).toFixed(1)+" "+(y+15)+"h"+2*k+"l-"+k+" -6z' fill='var(--text)'/>";
+    });
+    const ticks=Math.min(n+1,Math.max(2,Math.floor(w/130))),fine=n<130;
+    for(let q=0;q<ticks;q++){const i=Math.round(q*n/(ticks-1));
+      s+="<text x='"+X(i)+"' y='"+(H-4)+"' text-anchor='"+(q===0?"start":q===ticks-1?"end":"middle")+"'>"+(fine?D[i].d.slice(5):D[i].d.slice(0,7))+"</text>"}
+    el.innerHTML="<svg width='"+W+"' height='"+H+"' viewBox='0 0 "+W+" "+H+"' aria-hidden='true'>"+s
+      +"<g id='rbCross'><line y1='"+T+"' y2='"+(T+h)+"' stroke='var(--muted)'/><circle r='3.5' fill='var(--muted)'/><circle r='3.5' fill='var(--positive)'/></g></svg>";
+    C={D:D,n:n,w:w,X:X,Y:Y,by:by,cap:st.capital,i:n};
+    el.setAttribute("aria-valuemax",n);
+    pick(n);
+  }
+  /* 指到哪一天就讀那一天;離開圖就回到最後一天 */
+  function pick(i){
+    if(!C)return;
+    i=C.i=Math.max(0,Math.min(C.n,i));
+    const d=C.D[i],g=C.by[d.d],x=C.X(i),k=$("rbCross").children;
+    k[0].setAttribute("x1",x);k[0].setAttribute("x2",x);
+    [[k[1],d.b],[k[2],d.e]].forEach(function(c){
+      c[0].style.display=c[1]==null?"none":"";
+      if(c[1]!=null){c[0].setAttribute("cx",x);c[0].setAttribute("cy",C.Y(c[1]))}
+    });
+    const what=(d.r===1?"防守":d.r===0?"進攻":"無法判斷"),act=g?R.kindText(g.kind)+"："+R.countText(g):"沒有交易";
+    const cell=function(color,name,v){return "<div><span><i class='dot' style='background:var("+color+")'></i>"+name+(v==null?"":" "+pct(v/C.cap-1))+"</span>"+(v==null?"缺價":fmt(v))+"</div>"};
+    $("rbRead").innerHTML="<div><span>"+d.d+" · "+what+"</span>"+esc(act)+"</div>"+cell("--positive","機器人",d.e)+cell("--muted","00631L 放著",d.b);
+    const el=$("rbChart");el.setAttribute("aria-valuenow",i);
+    el.setAttribute("aria-valuetext",d.d+" "+what+"，"+act+"，機器人 "+(d.e==null?"缺價":fmt(d.e))+"，00631L 放著 "+(d.b==null?"缺價":fmt(d.b)));
+  }
+  function bindChart(){
+    const el=$("rbChart"),at=function(e){if(C)pick(Math.round((e.clientX-el.getBoundingClientRect().left)/C.w*C.n))};
+    el.onpointermove=at;el.onpointerdown=at;
+    el.onpointerleave=function(){if(C)pick(C.n)};
+    el.onblur=function(){if(C)pick(C.n)};
+    el.onkeydown=function(e){
+      if(!C)return;
+      const to={ArrowLeft:C.i-1,ArrowDown:C.i-1,ArrowRight:C.i+1,ArrowUp:C.i+1,PageDown:C.i-21,PageUp:C.i+21,Home:0,End:C.n,Escape:C.n}[e.key];
+      if(to===undefined)return;
+      e.preventDefault();pick(to);
+    };
+    new ResizeObserver(function(){const s=load();if(s&&$("rbChart")===el)drawChart(s)}).observe(el);
+  }
+
+  /* ── 啟用前 ── */
+  function steps(cfg,now){
+    const max=cfg.mode==="strong"?cfg.strongMax:cfg.balancedMax;
+    return "<ol class='rb-steps'>"+[
+      ["等啟用日收盤","要等下一個交易日出現，才能確定啟用日的收盤價。"],
+      ["自動選股建倉","依過去約 3 個月和 6 個月的漲幅排名，選最強的最多 "+max+" 檔，隔一個交易日用收盤價買進。"],
+      ["之後全自動","每月換股一次；比重偏離太多就調回；市場轉壞就減碼到至少 "+Math.round(cfg.riskCash*100)+"% 現金。打開這一頁就會補算到最新。"]
+    ].map(function(x,i){return "<li"+(i===now?" class='on' aria-current='step'":"")+"><b>"+x[0]+"</b><span>"+x[1]+"</span></li>"}).join("")+"</ol>";
+  }
+  function group(list,row){
+    return [["tw","台股"],["us","美股"]].map(function(m){
+      const L=list.filter(function(x){return R.marketOf(x.id)===m[0]});
+      return L.length?"<h3 class='rb-gh'>"+m[1]+" <span class='unit'>"+L.length+" 檔</span></h3>"+row(L):""}).join("");
+  }
+  function drawStart(){
+    const p=R.poolFrom(INST),seen={},all=p.use.concat(R.STARTER).filter(function(x){return seen[x.id]?false:(seen[x.id]=true)}),d=R.defaults();
+    const opt=function(v,max,cash,t){return "<label class='rb-opt'><input type='radio' name='rbMode' value='"+v+"'"+(v===d.mode?" checked":"")+"><span><b>"+modeName(v)+"</b>最多 "+max+" 檔，平常留 "+Math.round(cash*100)+"% 現金。"+t+"</span></label>"};
+    box.innerHTML="<div class='rb-start'><div class='card'><div class='verdict'>讓機器人用虛擬資金操作</div>"
+      +"<p class='verdictSub'>自動選股、買賣、再平衡，每一筆都說明原因。不會連到券商，也不會動到你的真實持倉。</p>"
+      +"<label for='rbCap'>初始虛擬資金（台幣）</label><input id='rbCap' type='number' inputmode='numeric' min='10000' step='1' value='"+R.DEFAULT_CAPITAL+"'>"
+      +"<fieldset><legend>模式</legend>"+opt("balanced",d.balancedMax,d.balancedCash,"比較分散。")+opt("strong",d.strongMax,d.strongCash,"集中在最強的，起伏比較大。")+"</fieldset>"
+      +"<button id='rbStart' class='wide'>啟用機器人</button>"
+      +"<h2 style='margin-top:28px'>啟用後會發生什麼</h2><div id='rbSteps'>"+steps(d,-1)+"</div></div>"
+      +"<div class='card'><h2>會從這 "+all.length+" 檔裡面挑</h2>"
+      +group(all,function(L){return "<ul class='rb-names'>"+L.map(function(x){return "<li><b>"+esc(x.id)+"</b> <small>"+esc(x.name)+"</small></li>"}).join("")+"</ul>"})
+      +"<div class='note'>啟用後可以自行增減。"+(p.skip.length?"你設定裡的 "+esc(p.skip.join("、"))+" 不是機器人支援的 ETF 代碼，沒有放入。":"")+"</div></div></div>";
+    const mode=function(){return box.querySelector("[name=rbMode]:checked").value};
+    box.querySelectorAll("[name=rbMode]").forEach(function(r){r.onchange=function(){$("rbSteps").innerHTML=steps(Object.assign(R.defaults(),{mode:mode()}),-1)}});
+    $("rbStart").onclick=function(){
+      try{
+        /* 另一個分頁剛啟用過:顯示那一份,不覆蓋 */
+        if(!load()){const cfg=R.defaults();cfg.mode=mode();store(R.create({capital:+$("rbCap").value,cfg:cfg,pool:all,on:todayTPE()}))}
+      }catch(e){toast(zh(e.message||e));return}
+      say("");draw();run();window.scrollTo(0,0);
+    };
+  }
+
+  /* ── 啟用後:骨架只建一次,更新時只換內容,正在輸入的欄位不會被清掉 ── */
+  const field=function(s){
     const id="rbs_"+s.key;
-    const ctl=s.options?"<select id='"+id+"'>"+s.options.map(function(o){return "<option value='"+o[0]+"'"+(o[0]===v?" selected":"")+">"+esc(o[1])+"</option>"}).join("")+"</select>"
-      :"<input id='"+id+"' type='number' step='any' value='"+(s.pct?+(v*100).toFixed(6):v)+"'>";
+    const ctl=s.options?"<select id='"+id+"'>"+s.options.map(function(o){return "<option value='"+o[0]+"'>"+esc(o[1])+"</option>"}).join("")+"</select>"
+      :"<input id='"+id+"' type='number' step='any'>";
     return "<div><label for='"+id+"'>"+esc(s.label)+(s.pct?"（%）":"")+(s.verified===false?" · 未查證":"")+"</label>"+ctl
-      +"<div class='note' style='margin-top:6px'>"+esc(s.note)+(s.source?" <a href='"+s.source+"' target='_blank' rel='noopener noreferrer'>官方來源</a>":"")+"</div></div>";
+      +"<div class='note' style='margin-top:6px'>"+esc(zh(s.note))+(s.source?" <a href='"+s.source+"' target='_blank' rel='noopener noreferrer'>官方來源</a>":"")+"</div></div>";
   };
+  function fillCfg(c){R.SPEC.forEach(function(s){$("rbs_"+s.key).value=s.pct?+(c[s.key]*100).toFixed(6):c[s.key]})}
   function readCfg(){
     const c={};
     R.SPEC.forEach(function(s){
@@ -1633,133 +1887,143 @@ document.addEventListener("change",function(e){
     });
     return c;
   }
-  function chart(st){
-    const D=st.days.filter(function(d){return d.e!=null||d.b!=null});
-    if(D.length<2)return "<div class='note'>累積兩個交易日後開始畫走勢。</div>";
-    const vals=[];D.forEach(function(d){if(d.e!=null)vals.push(d.e);if(d.b!=null)vals.push(d.b)});
-    let lo=Math.min.apply(null,vals),hi=Math.max.apply(null,vals);const pad=(hi-lo||hi*0.02)*0.06;lo-=pad;hi+=pad;
-    const path=function(k){let p="",up=true;D.forEach(function(d,i){
-      if(d[k]==null){up=true;return}
-      p+=(up?"M":"L")+(i/(D.length-1)*1000).toFixed(1)+" "+((hi-d[k])/(hi-lo)*240).toFixed(1);up=false});return p};
-    return "<div class='legend' style='margin:0 0 8px'><span><span class='dot' style='background:var(--positive)'></span>機器人</span>"
-      +"<span><span class='dot' style='background:var(--muted)'></span>全部買 00631L 放著</span></div>"
-      +"<div class='rb-tip' id='rbTip'>移到圖上看每一天</div>"
-      +"<div class='rb-chart' id='rbChart'><svg viewBox='0 0 1000 240' preserveAspectRatio='none' role='img' aria-label='資產走勢:機器人與 00631L 買進持有對照'>"
-      +"<path d='"+path("b")+"' stroke='var(--muted)'/><path d='"+path("e")+"' stroke='var(--positive)'/></svg></div>"
-      +"<div class='rb-axis'><span>"+D[0].d+"</span><span>"+D[D.length-1].d+"</span></div>";
-  }
-  function bindChart(st){
-    const c=$("rbChart");if(!c)return;
-    const D=st.days.filter(function(d){return d.e!=null||d.b!=null});
-    c.onpointermove=function(e){
-      const r=c.getBoundingClientRect(),d=D[Math.max(0,Math.min(D.length-1,Math.round((e.clientX-r.left)/r.width*(D.length-1))))];
-      $("rbTip").textContent=d.d+" · 機器人 "+(d.e==null?"缺價":fmt(d.e))+" · 對照 "+(d.b==null?"—":fmt(d.b));
-    };
-  }
-  function drawStart(){
-    const p=R.poolFrom(INST),seen={},all=p.use.concat(R.STARTER).filter(function(x){return seen[x.id]?false:(seen[x.id]=true)});
-    box.innerHTML="<div class='card'><h2>啟用</h2><p class='note' style='margin:0 0 16px'>用虛擬資金自動選 ETF、買賣與再平衡，全程不需要確認。不會連到券商，也不會讀寫你的真實持倉。</p>"
-      +"<div class='rb-row'><div><label for='rbCap'>初始資金（台幣）</label><input id='rbCap' type='number' min='10000' step='1' value='"+R.DEFAULT_CAPITAL+"'></div>"
-      +"<div><label for='rbMode'>模式</label><select id='rbMode'><option value='balanced'>均衡型</option><option value='strong'>強勢型</option></select></div>"
-      +"<div><button id='rbStart' class='wide'>啟用機器人</button></div></div>"
-      +"<div class='note'>水池 "+all.length+" 檔："+esc(all.map(function(x){return x.id}).join("、"))+"。啟用後可以自行增減。"
-      +(p.skip.length?"不支援、未放入："+esc(p.skip.join("、"))+"。":"")+"</div></div>";
-    $("rbStart").onclick=function(){
-      try{
-        const cfg=R.defaults();cfg.mode=$("rbMode").value;
-        store(R.create({capital:+$("rbCap").value,cfg:cfg,pool:all,on:todayTPE()}));
-      }catch(e){toast(String(e.message||e));return}
-      say("");draw();run();
-    };
-  }
-  function draw(){
-    const st=load();$("rbUpdate").hidden=!st;
-    if(!st){$("rbStamp").textContent="";drawStart();return}
-    const cfg=R.currentCfg(st),last=st.days[st.days.length-1],eq=R.lastEquity(st),pre=raw?R.preview(st,raw):null;
-    const live=R.activePool(st),names={};st.pool.forEach(function(p){names[p.id]=p.name});
-    $("rbStamp").textContent=st.last?"入帳到 "+st.last:"等待第一個交易日";
-    const nm=function(id){return "<b>"+esc(id)+"</b> <small>"+esc(names[id]||"")+"</small>"};
-    let h="";
-    if(st.halt)h+="<div class='sug block' style='margin-bottom:var(--gap)'>已停止："+esc(st.halt.d)+" "+esc(st.halt.why)+"。請重置後重新開始。</div>";
-    /* 狀態 */
-    const mode=(cfg.mode==="strong"?"強勢型":"均衡型");
-    h+="<div class='verdictCard'><div class='vhead'><span class='pill "+(st.risk?"risk":"ok")+"'>"+(!st.last?"準備中":st.risk?"防守":"進攻")+"</span><span class='stamp'>"+mode+"</span></div>"
-      +"<div class='verdictSub'>"+(!st.last?"啟用日 "+esc(st.startOn)+"。交易日要等下一個交易日出現才確定，確定後自動建倉。"
-        :"下次汰弱留強：預計 "+R.nextRebalance(st)+"（當月第一個交易日，遇假日順延）")
-      +"<br>00653L 出場扳機："+(!st.last?"—":st.trip.applied?(st.trip.armed?"已觸發":"未觸發"):"未套用（沒有油價或印度盧比資料）")+"</div></div>";
-    /* 數字 */
-    h+="<div class='rb-private'><div class='card'><div class='strip' style='--n:4'>"
-      +"<div><label>總資產</label><b>"+fmt(eq)+"</b><small>"+(pre?md(pre.d)+" 暫估 "+fmt(pre.e):"初始 "+fmt(st.capital))+"</small></div>"
-      +"<div><label>累積報酬</label><b>"+pct(eq/st.capital-1)+"</b><small>"+(last&&last.b!=null?"對照 "+pct(last.b/st.capital-1):"—")+"</small></div>"
-      +"<div><label>最大跌幅</label><b>"+(st.mdd*100).toFixed(1)+"%</b><small>從最高點算</small></div>"
-      +"<div><label>現金比例</label><b>"+(eq>0?st.cash/eq*100:0).toFixed(1)+"%</b><small>"+fmt(st.cash)+" 元</small></div></div></div>"
-      +"<div class='card'><h2>資產走勢</h2>"+chart(st)+"</div>";
-    /* 持股 */
-    const held=Object.keys(st.units).sort();
-    h+="<div class='card'><h2>目前持股</h2>"+(held.length?"<div class='rb-list'>"+held.map(function(id){
-      const v=Math.round(st.units[id]*st.last_px[id]),s=st.susp[id];
-      return "<div><span>"+nm(id)+"</span><span class='r'>"+(v/eq*100).toFixed(1)+"%</span><small>"+fmt(st.units[id])+" 股 × "+fmt(st.last_px[id],2)+"</small><small class='r'>"+fmt(v)+"</small>"
-        +(s?"<small class='full wn'>暫停交易："+esc(s.why)+"（"+esc(s.d)+"）<br>若是分割，來源更新歷史後會自動恢復。<button class='sec' data-ack='"+esc(id)+"' data-d='"+esc(s.d)+"' style='margin-top:8px'>確認是真實漲跌，恢復交易</button></small>":"")+"</div>"}).join("")+"</div>"
-      :"<div class='note'>目前全部是現金。</div>")
-      +(st.pend&&!st.halt?"<div class='note'>已排定，下一個交易日收盤價成交："+esc(st.pend.orders.map(function(o){return (o.side==="buy"?"買 ":"賣 ")+o.id+" "+fmt(o.q)+" 股"}).join("、"))+"</div>":"")+"</div>";
-    /* 買賣 */
-    const T=st.trades.slice().reverse(),show=allTrades?T:T.slice(0,20);
-    h+="<div class='card'><h2>買賣紀錄（"+T.length+" 筆）</h2>"+(T.length?"<div class='rb-list'>"+show.map(function(t){
-      return "<div><span><span class='"+(t.side==="buy"?"pos":"neg")+"'>"+(t.side==="buy"?"買":"賣")+"</span> "+nm(t.id)+"</span><span class='r'>"+t.d+"</span>"
-        +"<small>"+fmt(t.q)+" 股 × "+fmt(t.fill,2)+"</small><small class='r'>費用 "+fmt(t.fee+t.tax)+"</small><small class='full'>"+esc(t.why)+"</small></div>"}).join("")+"</div>"
-      +(T.length>20&&!allTrades?"<button class='sec rb-more' id='rbAll'>顯示全部 "+T.length+" 筆</button>":""):"<div class='note'>還沒有買賣。</div>")
-      +(st.notes.length?"<details class='guide'><summary>每日紀錄與不交易原因</summary>"+st.notes.slice(-60).reverse().map(function(n){return "<div class='log'>"+n.d+(n.to!==n.d?" – "+n.to:"")+" · "+esc(n.t)+"</div>"}).join("")+"</details>":"")+"</div></div>";
-    /* 水池 */
-    const rank={};if(raw)try{R.poolStatus(st,raw).forEach(function(x){rank[x.id]=x})}catch(e){ }
-    const state=function(x){return !x?"—":x.s!=null?"分數 "+pct(x.s):x.why==="wait"?"資料累積中 "+x.have+"/"+x.need:x.why==="jump"?"價格異常，暫不買":"缺當日收盤價"};
-    const sorted=live.slice().sort(function(a,b){const x=rank[a.id]&&rank[a.id].s,y=rank[b.id]&&rank[b.id].s;return (y==null?-9:y)-(x==null?-9:x)});
-    h+="<div class='card'><h2>ETF 水池（"+live.length+" 檔）</h2><div class='rb-row'><div><label for='rbAdd'>新增代碼（台股 00 開頭，或美股 ETF 代碼）</label><input id='rbAdd' placeholder='例：0050 或 QQQ' autocapitalize='characters'></div><div><button class='sec wide' id='rbAddBtn'>確認價格並加入</button></div></div>"
-      +"<details class='guide'"+(openSet==="pool"?" open":"")+" id='rbPoolBox'><summary>查看與移除</summary><div class='rb-list rb-pool'>"+sorted.map(function(p){
-        return "<div><span>"+nm(p.id)+"</span><small class='r'>"+state(rank[p.id])+"</small><button class='sec' data-rm='"+esc(p.id)+"' aria-label='移除 "+esc(p.id)+"'>移除</button></div>"}).join("")+"</div></details>"
-      +"<div class='note'>只影響機器人，不改你原本的設定。移除的標的在下一個交易日賣出。美股代碼無法自動分辨是不是 ETF，請自行確認。</div></div>";
-    /* 設定 */
-    h+="<div class='card'><h2>策略設定</h2><div class='note' style='margin-top:0'>只影響之後的交易日。目前設定從 "+esc(st.cfgs[st.cfgs.length-1].on)+" 起使用"+(st.cfgs.length>1?"，共改過 "+(st.cfgs.length-1)+" 次："+esc(st.cfgs.slice(1).map(function(c){return c.on}).join("、")):"")+"。</div>"
-      +"<details class='guide'"+(openSet==="set"?" open":"")+" id='rbSetBox'><summary>查看與修改</summary><div class='rb-set'>"+R.SPEC.map(function(s){return field(s,cfg[s.key])}).join("")+"</div>"
-      +"<div class='rb-row' style='margin-top:20px'><button id='rbSave'>儲存設定</button><button class='sec' id='rbDef'>填回預設值</button></div></details></div>";
-    /* 重置 */
-    h+="<div class='card rb-private'><h2>重置</h2><div class='rb-row'><div><label for='rbCap2'>新的初始資金（台幣）</label><input id='rbCap2' type='number' min='10000' step='1' value='"+st.capital+"'></div>"
-      +"<div><button class='sec wide' id='rbReset'>重置並重新開始</button></div></div><div class='note'>沿用上面的設定與水池。這一輪的起訖日、報酬率與最大跌幅會留一行紀錄。</div>"
-      +(st.rounds.length?"<div class='rb-list' style='margin-top:12px'>"+st.rounds.slice().reverse().map(function(r){
-        return "<div><span>"+r.from+" – "+r.to+"</span><span class='r'>"+pct(r.ret)+"</span><small>"+(r.mode==="strong"?"強勢型":"均衡型")+" · 初始 "+fmt(r.capital)+"</small><small class='r'>最大跌幅 "+(r.mdd*100).toFixed(1)+"%</small></div>"}).join("")+"</div>":"")+"</div>";
-    h+="<div class='note'>模擬假設：第 T 日收盤後決定，下一個交易日收盤價成交；最新一個交易日要等下一個交易日出現才入帳。美股以台幣計價，用決定當晚的美股收盤與匯率。未計入配息，所以會配息的 ETF（例如 SGOV）實際報酬會比畫面高。過去的模擬結果不代表未來。</div>";
-    box.innerHTML=h;bindChart(st);
-    if($("rbAll"))$("rbAll").onclick=function(){allTrades=true;draw()};
-    $("rbPoolBox").ontoggle=function(){if(this.open)openSet="pool"};
-    $("rbSetBox").ontoggle=function(){if(this.open)openSet="set"};
-    box.querySelectorAll("[data-rm]").forEach(function(b){b.onclick=function(){openSet="pool";change(function(s){return R.removePool(s,b.dataset.rm,todayTPE())});toast(b.dataset.rm+" 已移除")}});
-    box.querySelectorAll("[data-ack]").forEach(function(b){b.onclick=function(){change(function(s){return R.ackJump(s,b.dataset.ack,b.dataset.d,todayTPE())});toast("下一個交易日恢復")}});
-    $("rbDef").onclick=function(){const d=R.defaults();R.SPEC.forEach(function(s){$("rbs_"+s.key).value=s.pct?+(d[s.key]*100).toFixed(6):d[s.key]})};
+  function build(st){
+    box.innerHTML="<div class='verdictCard' id='rbHead'></div><div class='card' id='rbWait'></div>"
+      +"<div id='rbData'><div class='card rb-private' id='rbKpi'></div>"
+      +"<div class='card rb-private'><h2>資產走勢</h2><div class='rb-read' id='rbRead'></div>"
+      +"<div class='rb-chart' id='rbChart' role='slider' aria-label='資產走勢，用左右鍵逐日查看' aria-valuemin='0' aria-valuemax='0' aria-valuenow='0'></div>"
+      +"<div class='rb-key' id='rbKey'><span><i></i>防守期間</span><span>▲ 買進</span><span><span class='neg'>▼</span> 賣出</span><span>虛線是初始資金</span></div><div id='rbSplit'></div></div>"
+      +"<div class='card rb-private'><h2>配置：目前與目標</h2><div id='rbAlloc'></div></div>"
+      +"<div class='card rb-private'><div class='rb-th'><h2 id='rbTradeT'></h2><div class='rb-filter' id='rbFilter'><select id='rbSide' aria-label='篩選買賣'><option value=''>買進和賣出</option><option value='buy'>只看買進</option><option value='sell'>只看賣出</option></select><select id='rbWho' aria-label='篩選標的'></select></div></div>"
+      +"<div id='rbTrades'></div><button class='sec rb-more' id='rbAll'></button>"
+      +"<details class='guide'><summary>每日紀錄與不交易的原因</summary><div id='rbNotes'></div></details></div></div>"
+      +"<div class='card'><h2 id='rbPoolT'></h2><div class='rb-row'><div><label for='rbAdd'>新增代碼（台股 00 開頭，或美股 ETF 代碼）</label><input id='rbAdd' placeholder='例：0050 或 QQQ' autocapitalize='characters' autocomplete='off'></div><div><button class='sec wide' id='rbAddBtn'>確認價格並加入</button></div></div>"
+      +"<details class='guide'><summary>查看分數、移除標的</summary><div id='rbPool'></div></details>"
+      +"<div class='note'>只影響機器人，不改你原本的設定。移除的標的在下一個交易日賣出。美股代碼無法自動分辨是不是 ETF，請自行確認。</div></div>"
+      +"<div class='card'><h2>策略設定</h2><div class='note' style='margin-top:0' id='rbCfgT'></div>"
+      +"<details class='guide'><summary>查看與修改</summary><div class='rb-set'>"+R.SPEC.map(field).join("")+"</div>"
+      +"<div class='rb-row' style='margin-top:20px'><button id='rbSave'>儲存設定</button><button class='sec' id='rbDef'>填回預設值</button></div></details></div>"
+      +"<div class='card rb-private'><h2>重新開始</h2><div class='rb-row'><div><label for='rbCap2'>新的初始虛擬資金（台幣）</label><input id='rbCap2' type='number' inputmode='numeric' min='10000' step='1' value='"+st.capital+"'></div>"
+      +"<div><button class='sec wide' id='rbReset'>重置並重新開始</button></div></div><div class='note'>沿用上面的設定與水池。這一輪的起訖日、報酬率與最大跌幅會留一行紀錄。</div><div class='rb-list' id='rbRounds'></div></div>"
+      +"<div class='note'>模擬假設：收盤後決定，下一個交易日收盤價成交；最新一個交易日要等下一個交易日出現才入帳。美股以台幣計價，用決定當晚的美股收盤與匯率。未計入配息，所以會配息的 ETF（例如 SGOV）實際報酬會比畫面高。過去的模擬結果不代表未來。</div>";
+    cfgShown="";
+    bindChart();
+    const again=function(){daysShown=8;const s=load();if(s)drawTrades(s)};
+    $("rbSide").onchange=again;$("rbWho").onchange=again;
+    $("rbAll").onclick=function(){daysShown+=20;const s=load();if(s)drawTrades(s)};
+    $("rbDef").onclick=function(){fillCfg(R.defaults());toast("已填回預設值，按「儲存設定」才會生效")};
     $("rbSave").onclick=function(){
+      const s=load();if(!s){draw();return}
       const c=readCfg(),err=R.validateCfg(c);
-      if(err){toast(err);return}
-      if(JSON.stringify(c)===JSON.stringify(R.currentCfg(load()||st))){toast("設定沒有變");return}
-      openSet=false;change(function(s){return R.changeCfg(s,c,todayTPE())});toast("已儲存，之後的交易日開始使用");
+      if(err){toast(zh(err));return}
+      if(JSON.stringify(c)===JSON.stringify(R.currentCfg(s))){toast("設定沒有變");return}
+      if(change(function(x){return R.changeCfg(x,c,todayTPE())}))toast("已儲存，之後的交易日開始使用");
     };
     $("rbReset").onclick=function(){
       const cap=+$("rbCap2").value;
       if(!R.capitalOk(cap)){toast("初始資金必須是 10,000 元以上的整數");return}
-      if(!confirm("重置模擬機器人？目前這一輪會結束，只留一行紀錄。"))return;
-      allTrades=false;change(function(s){return R.reset(s,{capital:cap,cfg:R.currentCfg(s),on:todayTPE()})});
+      if(!confirm("重置模擬機器人？目前這一輪會結束，只留一行紀錄。真實持倉不受影響。"))return;
+      daysShown=8;
+      if(change(function(s){return R.reset(s,{capital:cap,cfg:R.currentCfg(s),on:todayTPE()})})){say("");window.scrollTo(0,0);toast("已重新開始")}
     };
-    $("rbAddBtn").onclick=async function(){
-      const id=$("rbAdd").value.trim().toUpperCase(),b=$("rbAddBtn");
-      if(!R.codeOk(id)){toast("只支援 00 開頭的台股 ETF，或 1–5 個英文字母的美股 ETF 代碼");return}
-      if(live.some(function(p){return p.id===id})){toast(id+" 已經在水池裡");return}
-      b.disabled=true;b.textContent="確認價格中…";
-      const tries=R.marketOf(id)==="us"?[id]:[id+".TW",id+".TWO"];
-      let sym=null;
-      for(const t of tries){const q=(await history(t)).h;if(q&&Date.now()-Date.parse(q[q.length-1][0])<15*864e5){sym=t;break}}
-      if(!sym){b.disabled=false;b.textContent="確認價格並加入";toast("抓不到 "+id+" 的近期價格，沒有加入");return}
-      const known=R.STARTER.filter(function(x){return x.id===id})[0];
-      openSet="pool";change(function(s){return R.addPool(s,{id:id,name:known?known.name:"",sym:sym},todayTPE())});toast(id+" 已加入水池");
+    $("rbAdd").onkeydown=function(e){if(e.key==="Enter"&&!e.isComposing)$("rbAddBtn").onclick()};
+    $("rbAddBtn").onclick=addCode;
+    box.onclick=function(e){
+      const b=e.target.closest("[data-rm],[data-ack]");if(!b)return;
+      if(b.dataset.rm){const n=b.dataset.rm;if(change(function(s){return R.removePool(s,n,todayTPE())}))toast(n+" 已移出水池")}
+      else if(change(function(s){return R.ackJump(s,b.dataset.ack,b.dataset.d,todayTPE())}))toast("下一個交易日恢復交易");
     };
   }
-  try{draw();run()}catch(e){box.innerHTML="";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
+  async function addCode(){
+    const b=$("rbAddBtn"),box2=$("rbAdd"),id=box2.value.trim().toUpperCase(),s=load();
+    if(b.disabled||!s)return;
+    if(!R.codeOk(id)){toast("只支援 00 開頭的台股 ETF，或 1–5 個英文字母的美股 ETF 代碼");return}
+    if(R.activePool(s).some(function(p){return p.id===id})){toast(id+" 已經在水池裡");return}
+    b.disabled=true;b.textContent="確認價格中…";
+    let sym=null;
+    for(const t of R.marketOf(id)==="us"?[id]:[id+".TW",id+".TWO"]){const q=(await history(t)).h;if(q&&Date.now()-Date.parse(q[q.length-1][0])<15*864e5){sym=t;break}}
+    b.disabled=false;b.textContent="確認價格並加入";
+    if(!sym){toast("抓不到 "+id+" 的近期價格，沒有加入。請確認代碼，或稍後再試");return}
+    const known=R.STARTER.filter(function(x){return x.id===id})[0];
+    if(change(function(x){return R.addPool(x,{id:id,name:known?known.name:"",sym:sym},todayTPE())})){box2.value="";toast(id+" 已加入水池")}
+  }
+
+  function drawHead(st){
+    const b=R.brief(st),h=$("rbHead"),names=nameOf(st);
+    h.className="verdictCard "+b.tone;
+    h.innerHTML="<div class='vhead'><span class='pill "+(st.halt||st.risk?"risk":st.last?"ok":"")+"'>"+(st.halt?"已停止":!st.last?"準備中":st.risk?"防守":"進攻")+"</span><span class='stamp'>"+modeName(R.currentCfg(st).mode)+(st.last?" · 入帳到 "+st.last:"")+"</span></div>"
+      +"<div class='verdict'>"+esc(b.title)+"</div><div class='verdictSub'>"+esc(zh(b.why))+"</div>"
+      +(st.pend&&!st.halt?"<div class='rb-pend rb-private'>"+st.pend.orders.map(function(o){return "<div class='sug"+(o.side==="sell"?" sell":"")+"'>"+(o.side==="buy"?"買 ":"賣 ")+esc(o.id)+" <small>"+esc(names[o.id]||"")+"</small> "+fmt(o.q)+" 股</div>"}).join("")+"</div>":"")
+      +"<div class='rb-next'><b>接下來</b>"+esc(b.next)+(st.trip.armed?" 00653L 的出場條件成立中，暫時不會買它。":"")+"</div>";
+  }
+  const nameOf=function(st){const n={};st.pool.forEach(function(p){n[p.id]=p.name});return n};
+  function drawAlloc(st){
+    const a=R.allocation(st),max=Math.max.apply(null,[0.3,a.cash.w,a.cash.t].concat(a.rows.map(function(r){return Math.max(r.w,r.t)})))*1.04;
+    const row=function(n,s,r,off,extra){const gap=(r.w-r.t)*100;return "<div class='rb-al'><div><b>"+n+"</b> <small>"+s+"</small></div>"
+      +"<div class='wtrack' role='img' aria-label='目前 "+p1(r.w)+"，目標 "+p1(r.t)+"'><div class='wfill"+(off?" off":"")+"' style='width:"+(r.w/max*100)+"%'></div><div class='wtick' style='left:"+(r.t/max*100)+"%'></div></div>"
+      +"<div class='n'>"+p1(r.w)+" <small>/ "+p1(r.t)+"</small></div><div class='n"+(off?" wn":"")+"'>"+(Math.abs(gap)<0.05?"0.0":(gap>0?"+":"−")+Math.abs(gap).toFixed(1))+" <small>點</small></div>"+(extra||"")+"</div>"};
+    $("rbAlloc").innerHTML="<div class='rb-al rb-alh' aria-hidden='true'><span>標的</span><span></span><span class='n'>目前 / 目標</span><span class='n'>偏離</span></div>"
+      +a.rows.map(function(r){
+        return row(esc(r.id),esc(r.name)+"</small><small class='sub'>"+(r.q?fmt(r.q)+" 股 · "+fmt(r.v):"還沒買進"),r,r.off&&!a.risk,
+          r.susp?"<div class='full wn'><small class='wn'>暫停交易："+esc(zh(r.susp.why))+"（"+esc(r.susp.d)+"）。若是分割，來源更新歷史後會自動恢復。</small><br><button class='sec' data-ack='"+esc(r.id)+"' data-d='"+esc(r.susp.d)+"' style='margin-top:8px'>確認是真實漲跌，恢復交易</button></div>":"")}).join("")
+      +row("現金","</small><small class='sub'>"+fmt(a.cash.v),a.cash,false)
+      +"<div class='note'>長條是目前比重，白線是目標。"+(a.risk?"防守期間只減不加，所以持股會低於平常的目標，這是正常的。":"偏離超過容忍範圍會變成橘色，下一個交易日自動調回。")+"</div>";
+  }
+  function drawTrades(st){
+    const f={side:$("rbSide").value,id:$("rbWho").value},G=R.tradeDays(st,f),names=nameOf(st);
+    $("rbTrades").innerHTML=G.slice(0,daysShown).map(function(g){
+      return "<div class='rb-day'><div><h3>"+g.d+"</h3><p>"+esc(R.kindText(g.kind))+"</p></div><div>"+g.list.map(function(t){
+        return "<div class='rb-t'><span class='"+(t.side==="buy"?"":"neg")+"'>"+(t.side==="buy"?"買":"賣")+"</span><span><b>"+esc(t.id)+"</b> <small>"+esc(names[t.id]||"")+"</small></span><span class='r'>"+fmt(t.gross)+"</span>"
+          +"<p>"+esc(zh(t.why.replace(/^[^:]{2,16}:/,"")))+"</p><p class='mono'>"+fmt(t.q)+" 股 × "+fmt(t.fill,2)+" · 費用 "+fmt(t.fee+t.tax)+"</p></div>"}).join("")+"</div></div>"}).join("")
+      ||"<div class='note' style='margin:0'>"+(st.trades.length?"沒有符合篩選的交易。":"還沒有買賣。")+"</div>";
+    const rest=G.length-daysShown;
+    $("rbAll").hidden=rest<=0;$("rbAll").textContent="再看更早的（還有 "+rest+" 天）";
+  }
+  function drawPool(st){
+    const live=R.activePool(st),rank={},cfg=R.currentCfg(st);let order=live;
+    if(raw)try{const q=R.poolStatus(st,raw);q.forEach(function(x){rank[x.id]=x});order=q}catch(e){ }
+    $("rbPoolT").textContent="ETF 水池（"+live.length+" 檔）";
+    const state=function(x){return x.s!=null?pct(x.s):x.why==="wait"?"資料累積中 "+x.have+"/"+x.need:x.why==="jump"?"價格異常，暫不買":x.why==="missing"?"缺當日收盤價":"更新後顯示"};
+    const tag=function(id){return st.units[id]?"持有中":(st.picks||[]).indexOf(id)>=0?"本月入選":""};
+    $("rbPool").innerHTML="<div class='note' style='margin:0 0 12px'>強勢分數 = 過去 "+cfg.shortDays+" 日與 "+cfg.longDays+" 日漲幅的平均，越高越強。</div>"
+      +group(order.map(function(x){return Object.assign({name:""},rank[x.id]||x)}),function(L){return "<div class='rb-list rb-pool'>"+L.map(function(x){const t=tag(x.id);
+        return "<div><span><b>"+esc(x.id)+"</b> <small>"+esc(x.name)+"</small>"+(t?"<span class='chip'>"+t+"</span>":"")+"</span><small class='r'>"+state(x)+"</small><button class='sec' data-rm='"+esc(x.id)+"' aria-label='移除 "+esc(x.id)+"'>移除</button></div>"}).join("")+"</div>"});
+  }
+  function draw(){
+    const st=load();$("rbUpdate").hidden=!st;
+    const want=st?"main"+st.startOn+st.rounds.length:"start";
+    if(want!==shape){shape=want;if(st)build(st);else drawStart()}
+    if(!st){$("rbStamp").textContent="";return}
+    const cfg=R.currentCfg(st),last=st.days[st.days.length-1],eq=R.lastEquity(st),S1=R.stats(st);
+    let pre=null;if(raw)try{pre=R.preview(st,raw)}catch(e){ }
+    if(!busy)$("rbStamp").textContent=pre?"最新價格 "+pre.d:st.last?"":"等待第一個交易日";
+    drawHead(st);
+    $("rbData").hidden=!st.last;$("rbWait").hidden=!!st.last;
+    if(!st.last)$("rbWait").innerHTML="<h2>接下來會發生什麼</h2>"+steps(cfg,0);
+    const cell=function(l,b,s){return "<div><label>"+l+"</label><b>"+b+"</b><small>"+s+"</small></div>"};
+    $("rbKpi").innerHTML="<div class='strip lead' style='--n:4'>"
+      +cell("總資產",fmt(eq),pre?pre.d.slice(5)+" 暫估 "+fmt(pre.e):"初始 "+fmt(st.capital))
+      +cell("累積報酬",pct(eq/st.capital-1),last&&last.b!=null?"00631L 放著 "+pct(last.b/st.capital-1):"沒有對照")
+      +cell("最大跌幅",p1(st.mdd),"從最高點算起")
+      +cell("已付費用",fmt(S1.fee),"初始資金的 "+p1(S1.feeRate))+"</div>";
+    if(!C||$("rbChart").clientWidth)drawChart(st);
+    const part=function(n,x){return x.n?"<div><span>"+n+" "+x.n+" 天</span>機器人 "+pct(x.e)+"<small>00631L "+pct(x.b)+"</small></div>":""};
+    $("rbSplit").className="rb-split";$("rbSplit").innerHTML=part("進攻",S1.on)+part("防守",S1.off);
+    drawAlloc(st);
+    $("rbTradeT").textContent="交易紀錄（"+st.trades.length+" 筆）";
+    const ids=st.trades.map(function(t){return t.id}).filter(function(x,i,a){return a.indexOf(x)===i}).sort(),who=$("rbWho"),keep=who.value;
+    who.innerHTML="<option value=''>全部標的</option>"+ids.map(function(i){return "<option>"+esc(i)+"</option>"}).join("");
+    who.value=ids.indexOf(keep)>=0?keep:"";$("rbFilter").hidden=!st.trades.length;
+    drawTrades(st);
+    $("rbNotes").innerHTML=st.notes.slice(-60).reverse().map(function(n){return "<div class='log'>"+n.d+(n.to!==n.d?" – "+n.to:"")+" · "+esc(zh(n.t))+"</div>"}).join("")||"<div class='note'>還沒有紀錄。</div>";
+    drawPool(st);
+    $("rbCfgT").textContent="只影響之後的交易日。目前設定從 "+st.cfgs[st.cfgs.length-1].on+" 起使用"+(st.cfgs.length>1?"，共改過 "+(st.cfgs.length-1)+" 次："+st.cfgs.slice(1).map(function(c){return c.on}).join("、"):"")+"。";
+    /* 設定真的變了才重填,更新報價不會洗掉改到一半的數字 */
+    const now=JSON.stringify(cfg);if(now!==cfgShown){cfgShown=now;fillCfg(cfg)}
+    $("rbRounds").innerHTML=st.rounds.slice().reverse().map(function(r){
+      return "<div><span>"+r.from+" – "+r.to+"</span><span class='r'>"+pct(r.ret)+"</span><small>"+modeName(r.mode)+" · 初始 "+fmt(r.capital)+"</small><small class='r'>最大跌幅 "+p1(r.mdd)+"</small></div>"}).join("");
+  }
+  try{draw()}catch(e){box.innerHTML="";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
 })();
 async function start(){
   start.day=todayTPE();
@@ -1788,6 +2052,8 @@ start();
 document.addEventListener("visibilitychange",function(){
   if(document.hidden)return;
   syncTabs();
-  if(start.day!==todayTPE()){marketLoadState="idle";start()}
+  if(start.day===todayTPE())return;
+  if(!fetchAll.now){Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan()}
+  start();
 });
 </script></body></html>

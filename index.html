@@ -17,11 +17,6 @@
    一個動作:所有「選取」都是一條與標籤同寬的 1px 重點色線;
    數字一律白或灰,正負寫在字裡(+3.2%),不靠顏色喊。
    重點色預算 < 3%:綠色只出現在 1px 線與狀態標籤,絕不填滿按鈕。
-
-   桌機格線(算式寫下來):
-     1440 − 200(側欄) = 1240 畫布;− 64(左右 32) = 1176 內容寬
-     今日主列 1.4fr + 24 + 1fr → 672 + 24 + 480 = 1176,對上
-     持倉兩欄 (1176 − 24) / 2 = 576,對上
 ─────────────────────────────────────────────────────────────── */
 :root{
   --ground:#171719;--surface:#131217;--raised:#212023;
@@ -287,10 +282,11 @@ button.link:hover{color:var(--text);background:transparent}
   nav{flex-direction:row;position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;
     gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));
     background:var(--ground);border-right:0;border-top:1px solid var(--border);z-index:8}
-  nav a{flex:1;text-align:center;padding:10px 4px;font-size:var(--fs-small)}
+  nav a{flex:1;text-align:center;padding:14px 4px;font-size:var(--fs-small)}
+  .morelink{padding:14px 0}
   nav a.on::after{left:50%;transform:translateX(-50%);width:28px}
   .mark,.scope{display:none}
-  main{padding:var(--pad) var(--pad) 84px}
+  main{padding:var(--pad) var(--pad) 92px}
   .holds,.grid2,.sec-row,#sugBox{grid-template-columns:1fr}
   /* 隱藏數據的按鈕和標題同一排,不再自己佔掉一排 */
   .wrap{position:relative}
@@ -347,7 +343,7 @@ button.link:hover{color:var(--text);background:transparent}
 .context-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px;margin-top:20px}
 .context-grid p{margin-top:8px;color:var(--muted);font-size:14px}
 details.guide{margin-top:20px;border-top:1px solid var(--control);padding-top:12px}
-summary{cursor:pointer;min-height:40px;padding:8px 0;font-size:14px}
+summary{cursor:pointer;min-height:var(--control-h);padding:calc((var(--control-h) - 1.6em)/2) 0;font-size:14px}
 summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .checklist{padding-left:22px;color:var(--muted);font-size:14px;line-height:1.9}
 .privacybar{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;color:var(--muted)}
@@ -948,7 +944,7 @@ async function fetchOnce(){
   catch(e){
     Q={px:{},fx:null,sig:null,hb:null};marketLoadState="error";
     render(false);
-    setVerdict("暫停操作","本次資料更新失敗，舊訂單與報價已撤下。請重新更新後再檢查。","bad");
+    setVerdict("暫停操作","本次資料更新失敗，舊訂單與報價已撤下。請稍後按「執行月度檢查」。","bad");
     throw e;
   }
   Q.sig=res[0];
@@ -1066,9 +1062,9 @@ function render(mutate){
     save();
   }
   const stx=EG.computeState(engCtx(),{peak:S.peak,tierTc:S.tierTc,signal:s});
-  const dd=stx.dd, cf=stx.cf, tc=stx.tc;
+  const dd=stx.dd, cf=stx.cf, tc=stx.tc, cashT=EG.cashTarget(stx);
   $("heroCash").textContent=(cf*100).toFixed(1);
-  $("heroTc").textContent=(tc*100);
+  $("heroTc").textContent=+(cashT*100).toFixed(1);
   /* 總值與回撤各自成一格:回撤是分層階梯的變數,要和階梯放在一起看 */
   $("heroV").textContent=fmt(V);
   $("heroDd").textContent=(dd*100).toFixed(1)+"%";
@@ -1126,9 +1122,9 @@ function render(mutate){
   $("aCore").style.width=(coreV/cV*100)+"%";$("aSat").style.width=(satV/cV*100)+"%";$("aCash").style.width=(cash/cV*100)+"%";
   $("lgCore").textContent=(coreV/cV*100).toFixed(1)+"%";$("lgSat").textContent=(satV/cV*100).toFixed(1)+"%";$("lgCash").textContent=(cash/cV*100).toFixed(1)+"%";
   $("cashVal").textContent=fmt(cash)+" TWD";
-  $("cashPct").textContent=(cf*100).toFixed(1)+"% / "+(tc*100)+"%";
+  $("cashPct").textContent=(cf*100).toFixed(1)+"% / "+Number((cashT*100).toFixed(1))+"%";
   $("cashFill").style.width=Math.min(cf/0.6*100,100)+"%";
-  $("cashTick").style.left=Math.min(tc/0.6*100,100)+"%";
+  $("cashTick").style.left=Math.min(cashT/0.6*100,100)+"%";
   return{V:V,cash:cash,cf:cf,tc:tc,dd:dd,risk:risk,miss:t.miss};
 }
 /* 沒有持倉也沒有現金:一排 0 沒有意義,直接給下一步 */
@@ -1153,14 +1149,14 @@ function planHead(plan){
 }
 /* 為什麼要動。判斷全在 EG.planReasons,這裡只組句子 */
 function planWhy(plan,ctx,st){
-  const p=function(x){return (x*100).toFixed(1)+"%"};
+  const p=function(x){return (x*100).toFixed(1)+"%"},r=EG.planReasons(ctx,st,Q.sig);
   if(plan.kind==="trim"){
-    const s=Q.sig,a=[];
-    if(+s.spx.last<+s.spx.sma12m)a.push("S&P 500 跌破 12 個月均線");
-    if(+s.vix.last>P.VIX_THRESHOLD)a.push("VIX 超過 "+P.VIX_THRESHOLD);
+    const a=[];
+    if(r.market.trend)a.push("S&P 500 跌破 12 個月均線");
+    if(r.market.vix)a.push("VIX 超過 "+P.VIX_THRESHOLD);
     return (a.join("，")||"風險旗標亮著")+"，而現金只有 "+p(st.cf)+"。";
   }
-  const r=EG.planReasons(ctx,st),top=r.off.slice(0,2).map(function(x){return x.id+" 現在 "+p(x.w)+"，目標 "+p(x.t)});
+  const top=r.off.slice(0,2).map(function(x){return x.id+" 現在 "+p(x.w)+"，目標 "+p(x.t)});
   if(r.off.length)return r.off.length+" 檔偏離目標太多"+(r.off.length>1?"，最多的是 ":"：")+top.join("；")+"。";
   return "現金現在 "+p(r.cash.w)+"，目標 "+p(r.cash.t)+"。";
 }
@@ -1258,7 +1254,7 @@ async function runCheck(){
     renderHealth();
     setVerdict("暫停操作", fetched
       ?"市場資料已取得，但月檢處理出錯，建議已撤下。峰值或分層可能已更新，請回報問題。"
-      :"本次資料更新失敗，舊訂單已撤下。請重新更新後再檢查。", "bad");
+      :"本次資料更新失敗，舊訂單已撤下。請稍後按「執行月度檢查」。", "bad");
     log((fetched?"月檢處理錯誤：":"月檢連線錯誤：")+String(e));
     toast("失敗:"+e);
   }
@@ -2068,7 +2064,7 @@ async function start(){
   try{
     const got=await Promise.all([j("/signal"),
       j("/fx").then(function(d){return sanad(d&&d.last&&d.last[1])},function(){return null}),fetchHb()]);
-    /* 等待期間使用者已經按了更新:以那一次為準,不拿這份蓋掉 */
+    /* 等待期間使用者已經按了月檢:以那一次為準,不拿這份蓋掉 */
     if(marketLoadState!=="idle")return;
     Q.sig=got[0];Q.fx=got[1];Q.hb=got[2];
     const sigErr=sigBad(Q.sig);

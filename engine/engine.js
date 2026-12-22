@@ -605,13 +605,18 @@
     };
   }
 
+  /** 現在該有的現金水位:風險期是防禦水位,平常是分層目標 */
+  function cashTarget(st, P) { P = P || PARAMS; return st.risk ? P.DEF : st.tc; }
+
   /**
    * 為什麼這個月要動:列出超出容忍帶的項目,偏離最多的排前面。
    * 和 makePlan 用同一條 offBand,不另寫判斷;只給畫面說明用,不影響訂單。
-   * @returns {off:[{id, w, t}], cash:{w, t, off}}  比重都是佔總值的比例
+   * @returns {off:[{id, w, t}], cash:{w, t}, market:{trend, vix}}  比重是佔總值的比例;
+   *          market 是風險旗標亮起的原因,用收到的原始指標判斷,和 derivedRisk 同一條件
    */
-  function planReasons(ctx, st, P) {
+  function planReasons(ctx, st, signal, P) {
     P = P || PARAMS;
+    var s = signal && !validateSignal(signal) ? signal : null;
     var off = [];
     live(ctx.inst).forEach(function (i) {
       var v = valueTWD(i, ctx.units || {}, ctx.prices, ctx.fx);
@@ -620,7 +625,8 @@
       if (offBand(w, t, P)) off.push({ id: i.id, w: w, t: t });
     });
     off.sort(function (a, b) { return Math.abs(b.w - b.t) - Math.abs(a.w - a.t); });
-    return { off: off, cash: { w: st.cf, t: st.tc, off: offBand(st.cf, st.tc, P) } };
+    return { off: off, cash: { w: st.cf, t: cashTarget(st, P) },
+      market: { trend: !!s && +s.spx.last < +s.spx.sma12m, vix: !!s && +s.vix.last > P.VIX_THRESHOLD } };
   }
 
   /**
@@ -1091,6 +1097,6 @@
     validateImport: validateImport, staleDays: staleDays, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
-    makePlan: makePlan, planReasons: planReasons, checkInvariants: checkInvariants
+    makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

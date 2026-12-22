@@ -316,11 +316,20 @@ describe("黃金案例 · 為什麼要動", () => {
     const { ctx, st } = scenario({ units: { A: 5000, B: 0, C: 0 }, cashTWD: 0 });
     const r = E.planReasons(ctx, st);
     a.strictEqual(E.makePlan(ctx, st).kind, "rebalance");
-    a.ok(r.off.length >= 2); a.strictEqual(r.off[0].id, "A"); a.strictEqual(r.cash.off, true);
+    a.ok(r.off.length >= 2); a.strictEqual(r.off[0].id, "A"); a.strictEqual(r.cash.t, P.BASE);
     r.off.forEach((x, i) => { a.ok(E.offBand(x.w, x.t)); if (i) a.ok(Math.abs(x.w - x.t) <= Math.abs(r.off[i - 1].w - r.off[i - 1].t)); });
     const ok = scenario({ units: {}, cashTWD: 1000000 }), plan = E.makePlan(ok.ctx, ok.st);
     const ctx2 = Object.assign({}, ok.ctx, { units: plan.units, cashTWD: plan.cash });
     const st2 = E.computeState(ctx2, { peak: 0, tierTc: P.BASE, signal: okSignal() });
     if (E.makePlan(ctx2, st2).kind === "hold") a.strictEqual(E.planReasons(ctx2, st2).off.length, 0);
+  });
+  it("風險期:現金目標是防禦水位,原因只列真的觸發的條件", (a) => {
+    const sig = (last, vix) => Object.assign({}, okSignal(), { risk_flag: true, spx: { last, sma12m: 100, below: last < 100 }, vix: { last: vix, threshold: 32, above: vix > 32 } });
+    const { ctx } = scenario({ units: { A: 5000 }, cashTWD: 0 });
+    const why = (s) => E.planReasons(ctx, E.computeState(ctx, { peak: 0, tierTc: P.BASE, signal: s }), s);
+    a.strictEqual(why(sig(99, 15)).cash.t, P.DEF);
+    a.deepStrictEqual(why(sig(99, 15)).market, { trend: true, vix: false });
+    a.deepStrictEqual(why(sig(101, 40)).market, { trend: false, vix: true });
+    a.deepStrictEqual(why(sig(101, 15)).market, { trend: false, vix: false }, "只有旗標亮,不硬編原因");
   });
 });

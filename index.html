@@ -1128,7 +1128,7 @@ function render(mutate){
       +" ("+(tot.pnl>=0?"+":"")+(tot.pct*100).toFixed(2)+"%)"
       +(tot.missing?" · "+tot.missing+" 檔成本未知，未計入":"")
     : LIVE().some(function(i){return S.units[i.id]>0})?"成本未知——到設定頁貼上券商庫存就能算損益":"")
-    +(risk&&!sigErr?" · 風險期只減不加，持股低於平常目標是正常的":"");
+    +(risk&&!sigErr&&LIVE().some(function(i){return S.units[i.id]>0})?" · 風險期只減不加，持股低於平常目標是正常的":"");
   document.querySelectorAll("[data-p]").forEach(function(e){e.onchange=function(){setPrem(e.dataset.p,e.value);dropPlan()}});
   const cV=fin(V)?V:1;
   $("aCore").style.width=(coreV/cV*100)+"%";$("aSat").style.width=(satV/cV*100)+"%";$("aCash").style.width=(cash/cV*100)+"%";

@@ -337,6 +337,7 @@ describe("把關 · 真實持倉", () => {
     const o = c.normalize({ inst: [null, { id: "A", tgt: 0.5 }], log: "broken", prem: [], units: "x" });
     a.strictEqual(o.inst.length, 1); a.ok(Array.isArray(o.log)); a.strictEqual(Object.keys(o.prem).length + Object.keys(o.units).length, 0);
   });
+  it("寬表格只在自己的框裡捲動,不撐開整頁", a => { a.match(html, /\.stack>\*,\.sec-row>\*\{min-width:0\}/); a.match(html, /\.prevBox\{overflow-x:auto\}/); });
   it("旗標不是是非值就是無效訊號", a => a.match(EG.validateSignal(sig({ risk_flag: "false" })), /是非值/));
   it("自動分配算出負股數時不顯示訂單,也沒有套用按鈕", async a => {
     const inst = [{ id: "A", tgt: -0.3, src: "tw" }, { id: "B", tgt: 0.8, src: "tw" }], prices = { A: 10, B: 10 };

@@ -85,6 +85,8 @@ main{padding:var(--pad);min-width:0}
   padding:20px}
 .card>h2{margin-bottom:16px}
 .stack{display:grid;gap:var(--gap)}
+/* 格線項目預設不肯比內容窄,寬表格會把整頁撐開:允許縮小,讓 .prevBox 自己捲 */
+.stack>*,.sec-row>*{min-width:0}
 
 /* 一組數字 = 一個容器用 1px 線分格,不是四張各自有框的卡 */
 .strip{display:grid;grid-template-columns:repeat(var(--n,4),1fr)}
@@ -329,8 +331,7 @@ button.link:hover{color:var(--text);background:transparent}
   .strip.snap b,.strip.lead>div:nth-child(n+2) b{text-align:right}
   .strip.snap small,.strip.lead>div:nth-child(n+2) small{
     grid-column:2;text-align:right;margin-top:2px}
-  /* 標題列的兩顆按鈕併成一排:原本「更新」與「執行月度檢查」各佔一列,
-     資料都還沒出現就先吃掉兩排 */
+  /* 日期自己一排,按鈕撐滿整列 */
   .titlebar .acts{width:100%}
   .titlebar .acts .stamp{flex:1 0 100%}
   .titlebar .acts button{flex:1}
@@ -903,7 +904,6 @@ function readUI(){
   document.querySelectorAll("[data-u]").forEach(function(e){S.units[e.dataset.u]=Math.max(0,Math.floor(+e.value||0))});save();
 }
 async function j(p){const r=await fetch(S.worker+p,{signal:AbortSignal.timeout(15000),cache:"no-store"});if(!r.ok)throw p+" "+r.status;return r.json()}
-function sanad(x){return fin(x)?x:null}
 /* 單一標的取價:realtime → month_daily 末筆 → /quotes 三段 fallback */
 async function fetchPx(i){
   const id=encodeURIComponent(i.id);
@@ -1935,7 +1935,7 @@ document.addEventListener("change",function(e){
       +"<div id='rbData'><div class='card rb-private' id='rbKpi'></div>"
       +"<div class='card rb-private'><h2>資產走勢</h2><div class='rb-read' id='rbRead'></div>"
       +"<div class='rb-chart' id='rbChart' role='slider' aria-label='資產走勢，用左右鍵逐日查看' aria-valuemin='0' aria-valuemax='0' aria-valuenow='0'></div>"
-      +"<div class='rb-key' id='rbKey'><span><i></i>防守期間</span><span>▲ 買進</span><span><span class='neg'>▼</span> 賣出</span><span>虛線是初始資金</span></div><div id='rbSplit'></div></div>"
+      +"<div class='rb-key' id='rbKey'><span><i></i>防守期間</span><span>▲ 買進</span><span><span class='neg'>▼</span> 賣出</span><span>虛線是初始資金</span></div><div id='rbSplit' class='rb-split'></div></div>"
       +"<div class='card rb-private'><h2>配置：目前與目標</h2><div id='rbAlloc'></div></div>"
       +"<div class='card rb-private'><div class='rb-th'><h2 id='rbTradeT'></h2><div class='rb-filter' id='rbFilter'><select id='rbSide' aria-label='篩選買賣'><option value=''>買進和賣出</option><option value='buy'>只看買進</option><option value='sell'>只看賣出</option></select><select id='rbWho' aria-label='篩選標的'></select></div></div>"
       +"<div id='rbTrades'></div><button class='sec rb-more' id='rbAll'></button>"
@@ -2058,7 +2058,7 @@ document.addEventListener("change",function(e){
       +cell("已付費用",fmt(S1.fee),"初始資金的 "+p1(S1.feeRate))+"</div>";
     if(!C||$("rbChart").clientWidth)drawChart(st);
     const part=function(n,x){return x.n?"<div><span>"+n+" "+x.n+" 天</span>機器人 "+pct(x.e)+"<small>00631L "+pct(x.b)+"</small></div>":""};
-    $("rbSplit").className="rb-split";$("rbSplit").innerHTML=part("進攻",S1.on)+part("防守",S1.off);
+    $("rbSplit").innerHTML=part("進攻",S1.on)+part("防守",S1.off);
     drawAlloc(st);
     $("rbTradeT").textContent="交易紀錄（"+st.trades.length+" 筆）";
     const ids=st.trades.map(function(t){return t.id}).filter(function(x,i,a){return a.indexOf(x)===i}).sort(),who=$("rbWho"),keep=who.value;

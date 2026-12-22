@@ -133,7 +133,7 @@ describe("舊訂單 · 持倉一改就作廢", () => {
     let applied = 0;
     const inst = [{ id: "A", tgt: 0.5, src: "tw" }];
     const c = page({ readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig: { risk_flag: false, asof: { spx: "2026-12-21" }, spx: { last: 7000, sma12m: 6500 }, vix: { last: 15 } }, px: { A: 10 }, fx: 32 }, S: { units: {}, cost: {} },
-      engCtx: () => ({ inst, units: {}, prices: { A: 10 }, fx: 32, cashTWD: 100000, cashUSD: 0 }), fetchAll: async () => {}, sigBad: EG.validateSignal, capNow: () => ({ v: 100000 }), pxTWD: () => 10, go() {}, setVerdict() {}, applyPlan: async () => { applied++; } });
+      engCtx: () => ({ inst, units: {}, prices: { A: 10 }, fx: 32, cashTWD: 100000, cashUSD: 0 }), fetchAll: async () => {}, sigBad: EG.validateSignal, capNow: () => ({ v: 100000 }), totals: () => ({ V: 100000, cash: 100000 }), pxTWD: () => 10, go() {}, setVerdict() {}, applyPlan: async () => { applied++; } });
     vm.runInContext(cut("const orderRow=", "function orderText(o){") + cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
     await c.$("btnAuto").onclick();
     a.strictEqual(applied, 0);
@@ -301,4 +301,103 @@ describe("複審 · 機器人", () => {
     a.match(html, /if\(q\.length\)order=q/);
     a.strictEqual(R.poolStatus(R.create({ capital: 1000000, cfg: R.defaults(), on: "2026-06-04", pool: [{ id: "0050", name: "" }] }), { px: {} }).length, 0);
   });
+});
+
+/* ── 最後把關第一輪找到的(2026-12-23)── */
+describe("把關 · 真實持倉", () => {
+  const sig = x => Object.assign({ risk_flag: false, asof: { spx: "2026-12-21" }, spx: { last: 7400, sma12m: 7000, below: false }, vix: { last: 15, above: false } }, x);
+  const ctx = { inst: [{ id: "A", tgt: 0.8 }], units: { A: 1 }, prices: { A: 10 }, fx: 32 };
+  it("燈號說正常、指標卻說風險(或相反):不給建議", a => {
+    a.deepStrictEqual(EG.gateReasons(ctx, sig(), "2026-12-22"), []);
+    a.match(EG.gateReasons(ctx, sig({ vix: { last: 48 } }), "2026-12-22").join(), /不一致/);
+    a.match(EG.gateReasons(ctx, sig({ risk_flag: true }), "2026-12-22").join(), /不一致/);
+    a.match(EG.gateReasons(ctx, sig({ risk_flag: "false" }), "2026-12-22").join(), /風險旗標/);
+  });
+  it("帶日期的報價太舊就當缺價;民國日期也要看得懂", a => {
+    a.strictEqual(EG.freshPrice(["115/12/22", 24.16], "2026-12-22"), 24.16);
+    a.strictEqual(EG.freshPrice(["2026-12-20", "33.1"], "2026-12-22"), 33.1);
+    [["115/12/01", 40], ["2026-12-01", 30.5], [null, 40], ["2026-12-22", 0], ["壞掉", 40], null, undefined].forEach(x =>
+      a.strictEqual(EG.freshPrice(x, "2026-12-22"), null, JSON.stringify(x)));
+  });
+  it("盤中價拿不到時,過期的月資料與匯率都不可以拿來算訂單", async a => {
+    const c = page({ j: async p => p.startsWith("/tw") ? { realtime: { price: null }, month_daily: [["115/12/01", 40]] } : {}, fin: x => typeof x === "number" && x > 0, sanad: x => x > 0 ? x : null });
+    vm.runInContext(cut("async function fetchPx(i){", "/* 扳機遲滯要知道"), c);
+    a.strictEqual(await c.fetchPx({ id: "A", src: "tw" }), null);
+    a.ok(!/d\.last&&d\.last\[1\]/.test(html), "匯率要走同一個日期檢查");
+  });
+  it("壞掉的標的清單、紀錄、溢價、來源網址:匯入就拒絕", a => {
+    const bad = o => a.ok(EG.validateImport(o), JSON.stringify(o));
+    bad({ inst: [{ id: "A", tgt: -0.3 }] }); bad({ inst: [null, { id: "A", tgt: 0.5 }] }); bad({ inst: "x" }); bad({ inst: [{ id: 5, tgt: 0.5 }] });
+    bad({ inst: [{ id: "A", tgt: 0.5, src: "hk" }] }); bad({ log: "broken" }); bad({ log: [1] }); bad({ prem: { A: "x" } }); bad({ prem: [] }); bad({ worker: "javascript:1" });
+    a.strictEqual(EG.validateImport({ inst: [{ id: "A", tgt: 0.5, src: "tw", name: "甲" }, { id: "", name: "", tgt: 0 }], log: ["x"], prem: { A: -0.5, B: null }, worker: "https://a.example" }), null);
+  });
+  it("已經存進瀏覽器的壞資料也不可以讓整頁打不開", a => {
+    const c = page({ DEFAULT_INST: [{ id: "D", tgt: 1 }] });
+    vm.runInContext(cut("/* 儲存格式的預設欄位", "let S;"), c);
+    const o = c.normalize({ inst: [null, { id: "A", tgt: 0.5 }], log: "broken", prem: [], units: "x" });
+    a.strictEqual(o.inst.length, 1); a.ok(Array.isArray(o.log)); a.strictEqual(Object.keys(o.prem).length + Object.keys(o.units).length, 0);
+  });
+  it("旗標不是是非值就是無效訊號", a => a.match(EG.validateSignal(sig({ risk_flag: "false" })), /是非值/));
+  it("自動分配算出負股數時不顯示訂單,也沒有套用按鈕", async a => {
+    const inst = [{ id: "A", tgt: -0.3, src: "tw" }, { id: "B", tgt: 0.8, src: "tw" }], prices = { A: 10, B: 10 };
+    const c = page({ readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig: sig(), px: prices, fx: 32 }, S: { units: { A: 100 }, cost: {} },
+      engCtx: () => ({ inst, units: { A: 100 }, prices, fx: 32, cashTWD: 99000, cashUSD: 0 }), fetchAll: async () => {}, sigBad: EG.validateSignal, capNow: () => ({ v: 100000 }),
+      totals: () => ({ V: 100000, cash: 99000 }), pxTWD: () => 10, go() {}, setVerdict() {}, applyPlan() {} });
+    vm.runInContext(cut("const orderRow=", "function orderText(o){") + cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
+    await c.$("btnAuto").onclick();
+    a.match(c.$("sugBox").innerHTML, /股數為負/); a.ok(!/btnApply/.test(c.$("sugBox").innerHTML));
+  });
+});
+
+describe("把關 · 機器人", () => {
+  const day = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  const cal = (n, f) => Array.from({ length: n }, (_, i) => [day("2026-01-01", i), f(i, day("2026-01-01", i))]);
+  const base = (n, px) => ({ px: Object.assign({ "00631L": cal(n, () => 20) }, px), spx: Array.from({ length: n + 400 }, (_, i) => [day("2026-01-01", i - 400), 100]), vix: cal(n, () => 15), brent: cal(n, () => 70), inr: cal(n, () => 85), fx: cal(n, () => 32) });
+  const make = (on, ids, cfg) => R.create({ capital: 1000000, cfg: Object.assign(R.defaults(), cfg), on, pool: ids.map(id => ({ id, name: "" })) });
+  const up = (n, k) => cal(n, i => +(50 * Math.pow(k, i)).toFixed(4));
+
+  it("要賣的那檔被暫停:買單一起順延,而且不把現金水位買空", a => {
+    /* 七月換股:0050 落選(六月起轉弱)、0052 入選;成交日 0050 出現未還原的分割 */
+    const n = 200, fall = cal(n, (i, d) => d < "2026-06-05" ? 50 * Math.pow(1.004, i) : d < "2026-07-02" ? 50 * Math.pow(1.004, 155) * Math.pow(0.985, i - 155) : 8);
+    const late = cal(n, (i, d) => d < "2026-06-05" ? 50 : 50 * Math.pow(1.02, i - 155));
+    const s = R.advance(make("2026-06-01", ["0050", "0051", "0053", "0056", "0052"]), base(n, { "0050": fall, "0051": up(n, 1.002), "0053": up(n, 1.002), "0056": up(n, 1.002), "0052": late })).state;
+    a.ok(s.units["0050"] && s.susp["0050"], "0050 要還在而且暫停中 " + JSON.stringify([s.units, s.susp]));
+    const july = s.days.filter(d => d.d >= "2026-07-01" && d.e);
+    july.forEach(d => a.ok(d.c / d.e > 0.1, d.d + " 現金只剩 " + (d.c / d.e * 100).toFixed(1) + "%"));
+  });
+  it("美元匯率單日跳到十分之一是資料錯誤:不可以用它估值或交易", a => {
+    const n = 200, m = base(n, { QLD: up(n, 1.002) }), good = R.advance(make("2026-06-01", ["QLD"]), base(n, { QLD: up(n, 1.002) })).state;
+    [3.2, 320].forEach(bad => {
+      m.fx = cal(n, (i, d) => d === "2026-06-20" ? bad : 32);
+      const s = R.advance(make("2026-06-01", ["QLD"]), m).state;
+      a.ok(Math.abs(s.mdd - good.mdd) < 0.01, "最大跌幅 " + s.mdd);
+      a.ok(s.days.every(d => d.e == null || (d.e > 900000 && d.e < 1500000)), "總資產被假匯率放大或縮小");
+    });
+  });
+  it("最小交易比例設 0:扳機賣掉 00653L 之後,不會天天交易", a => {
+    const n = 200, m = base(n, { "00653L": up(n, 1.004), "0050": cal(n, i => 50 * Math.pow(1.002, i) * (1 + (i % 2) * 0.01)) });
+    m.brent = cal(n, (i, d) => d < "2026-06-10" ? 70 : 95); m.inr = cal(n, () => 97);
+    const s = R.advance(make("2026-06-01", ["00653L", "0050"], { minTrade: 0 }), m).state;
+    a.ok(!s.units["00653L"]);
+    const days = R.tradeDays(s).filter(g => g.d > "2026-06-13" && g.d < "2026-07-01").length;
+    a.strictEqual(days, 0, "六月中之後還交易了 " + days + " 天");
+  });
+  it("反分割後不足一股:股數清掉換成現金,不留 0 股的幽靈持倉", a => {
+    const n = 175, one = f => base(n, { "0050": cal(n, i => 45000 * Math.pow(1.001, i) * f) });
+    let s = R.advance(make("2026-06-01", ["0050"], { maxWeight: 0.3 }), Object.assign(one(1))).state;
+    a.ok(s.units["0050"] > 0 && s.units["0050"] < 10, "股數 " + s.units["0050"]);
+    const m = base(n + 1, { "0050": cal(n + 1, i => 45000 * Math.pow(1.001, i) * 10) });
+    s = R.advance(s, m).state;
+    a.ok(!("0050" in s.units) || s.units["0050"] > 0, JSON.stringify(s.units)); a.strictEqual(s.halt, null); a.strictEqual(R.validateState(s), null);
+  });
+  it("備份的名單、日期、設定歷程、停止原因有任何一個壞掉都拒絕", a => {
+    const n = 175, s0 = R.advance(make("2026-06-01", ["0050"]), base(n, { "0050": up(n, 1.002) })).state;
+    a.strictEqual(R.validateState(s0), null);
+    [s => { s.picks = "bad"; }, s => { s.halt = true; }, s => { s.halt = {}; }, s => { s.last = 12345; }, s => { s.startOn = "x"; }, s => { s.cfgs.unshift({ on: "2026-01-01", cfg: null }); },
+      s => { s.days = [null]; }, s => { s.trades[0].why = 5; }].forEach((f, i) => {
+      const s = JSON.parse(JSON.stringify(s0)); f(s); a.ok(R.readBackup(R.backup(s)).error, "第 " + i + " 種沒有擋下");
+    });
+  });
+  it("上櫃 ETF 在 .TW 找不到時,改查 .TWO", a => a.match(cut("async function market(st){", "async function run(){"), /\.TWO/));
+  it("頁面出錯時仍然留著還原備份的入口", a => a.match(html.slice(html.indexOf("機器人頁發生錯誤") - 200, html.indexOf("機器人頁發生錯誤")), /data-restore/));
 });

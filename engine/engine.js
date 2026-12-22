@@ -299,6 +299,8 @@
   function validateSignal(s) {
     if (!s || typeof s !== "object" || Array.isArray(s)) return "Worker /signal 回應格式錯誤";
     if (s.risk_flag == null) return "回應缺少風險旗標 risk_flag";
+    /* 字串 "false" 會被當成 true、0 會被當成 false:不猜,只收是非值 */
+    if (typeof s.risk_flag !== "boolean") return "風險旗標 risk_flag 不是是非值";
     if (!s.spx || !numOk(s.spx.last) || !numOk(s.spx.sma12m) || +s.spx.sma12m <= 0) return "SPX 資料缺漏或無效";
     if (!s.vix || !numOk(s.vix.last)) return "VIX 資料缺漏或無效";
     if (!s.asof || !s.asof.spx) return "回應缺少資料日期 asof.spx";
@@ -376,6 +378,22 @@
         }
       }
     }
+    if (o.inst != null) {
+      if (!Array.isArray(o.inst)) return "inst 必須是陣列";
+      for (var n0 = 0; n0 < o.inst.length; n0++) {
+        var it = o.inst[n0];
+        if (!it || typeof it !== "object" || Array.isArray(it) || (it.id != null && typeof it.id !== "string")) return "標的清單第 " + (n0 + 1) + " 列格式錯誤";
+        /* 負權重會算出負股數的訂單 */
+        if (it.tgt != null && !(Number.isFinite(it.tgt) && it.tgt >= 0)) return "目標權重必須是非負數:" + it.id + " = " + it.tgt;
+        if (it.src != null && it.src !== "tw" && it.src !== "us") return "標的來源必須是 tw 或 us:" + it.id + " = " + it.src;
+      }
+    }
+    if (o.log != null && !(Array.isArray(o.log) && o.log.every(function (x) { return typeof x === "string"; }))) return "log 必須是文字陣列";
+    if (o.prem != null) {
+      if (typeof o.prem !== "object" || Array.isArray(o.prem)) return "prem 必須是物件";
+      for (var pk in o.prem) if (o.prem[pk] !== null && !Number.isFinite(o.prem[pk])) return "溢價必須是數字或 null:" + pk + " = " + o.prem[pk];
+    }
+    if (o.worker != null && o.worker !== "" && !(typeof o.worker === "string" && /^https?:\/\//.test(o.worker))) return "worker 必須是 http(s) 網址";
     if (o.cost != null) {
       if (typeof o.cost !== "object" || Array.isArray(o.cost)) return "cost 必須是物件";
       for (var ck in o.cost) {
@@ -399,6 +417,25 @@
       }
     }
     return null;
+  }
+
+  /**
+   * 帶日期的報價 [日期, 價格] → 價格;太舊、沒有日期或不是正數都回 null(當成缺價)。
+   * /tw 的 month_daily 用民國日期(115/12/22),其他端點用西元。
+   */
+  function freshPrice(row, today, P) {
+    P = P || PARAMS;
+    if (!Array.isArray(row) || !isPos(+row[1])) return null;
+    var roc = /^(\d{2,3})\/(\d\d)\/(\d\d)$/.exec(row[0]);
+    var d = roc ? (+roc[1] + 1911) + "-" + roc[2] + "-" + roc[3] : row[0];
+    return staleDays({ asof: { spx: d } }, today) <= P.STALE ? +row[1] : null;
+  }
+
+  /** 燈號能不能信:旗標與原始指標矛盾,或資料過期。可信回空字串(無效的訊號由 validateSignal 說) */
+  function signalDoubt(s, today, P) {
+    P = P || PARAMS;
+    if (riskAgrees(s, P) === false) return "風險燈號與指標不一致";
+    return staleDays(s, today) > P.STALE ? "市場資料過期" : "";
   }
 
   /** 市場資料延遲天數。today 為 YYYY-MM-DD 字串 */
@@ -450,6 +487,10 @@
     var out = [], list = live(ctx.inst);
     var sigErr = validateSignal(signal);
     if (sigErr) out.push("市場訊號無效:" + sigErr);
+    /* 旗標說正常、指標卻說風險(或相反):一定有一邊錯,釐清前不給建議 */
+    if (riskAgrees(signal, P) === false) {
+      out.push("風險旗標與原始指標不一致:來源說" + (signal.risk_flag ? "風險期" : "正常期") + ",S&P 500 與 VIX 算出來卻相反");
+    }
     if (!list.length) out.push("尚未設定任何標的(請至設定頁填入代碼)");
     var missing = list.filter(function (i) {
       return !isPos(ctx.prices ? ctx.prices[i.id] : null);
@@ -1094,7 +1135,7 @@
     allocateCash: allocateCash, parseBrokerPaste: parseBrokerPaste,
     tierTarget: tierTarget, advanceTier: advanceTier, computeState: computeState,
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
-    validateImport: validateImport, staleDays: staleDays, diffHoldings: diffHoldings,
+    validateImport: validateImport, staleDays: staleDays, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants

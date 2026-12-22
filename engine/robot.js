@@ -266,6 +266,15 @@
     });
     return out;
   }
+  /** 台幣匯率單日變動超過兩成一定是資料錯誤:丟掉那一筆,沿用前一筆;連續丟到過期就變成缺價 */
+  var FX_JUMP = 1.2;
+  function cleanFx(h) {
+    var ok = function (a, b) { return factor(b[1] / a[1] - 1) <= FX_JUMP; };
+    var i = 0, out = [];
+    while (i < h.length - 1 && !ok(h[i], h[i + 1])) i++;
+    for (; i < h.length; i++) if (!out.length || ok(out[out.length - 1], h[i])) out.push(h[i]);
+    return out;
+  }
   /** 漲跌換成倍率,漲跌兩邊對稱:-50% 與 +100% 都是 2 倍 */
   function factor(r) { return r >= 0 ? 1 + r : 1 / (1 + r); }
 
@@ -279,6 +288,7 @@
   function prepare(st, raw) {
     var need = needed(st), lack = [], m = { px: {}, lack: lack }, k, us = false;
     ["spx", "vix", "brent", "inr", "fx"].forEach(function (n) { m[n] = clean(raw && raw[n]); });
+    m.fx = cleanFx(m.fx);
     for (k in need) {
       m.px[k] = clean(raw && raw.px && raw.px[k]);
       /* 空陣列 = 確實還沒有歷史(剛上市);沒有這個鍵 = 這次沒抓到 */
@@ -479,6 +489,8 @@
       st.adj.push({ n: st.trades.length + st.adj.length, d: st.last, id: id, from: st.units[id], q: r.q, cash: r.cash, k: r.k });
       st.notes.push({ d: st.last, to: st.last, k: "分割", t: "分割:" + id + " 歷史價格整段改為 " + +r.k.toFixed(4) + " 倍,股數 " + st.units[id] + " → " + r.q });
       st.units[id] = r.q; st.cash += r.cash;
+      /* 反分割後不足一股:全部換成現金,和賣光一樣把這一檔清掉 */
+      if (!r.q) { delete st.units[id]; delete st.susp[id]; delete st.refs[id]; delete st.last_px[id]; return; }
       st.last_px[id] = st.last_px[id] * r.k;
       st.refs[id] = st.refs[id].map(function (x) { return [x[0], at(mkt.px[id], x[0]) || x[1] * r.k]; });
       delete st.susp[id];
@@ -487,9 +499,13 @@
     if (st.pend) st.pend.orders.forEach(function (o) {
       var now = at(mkt.px[o.id], st.pend.d);
       if (!o.p || now == null || Math.abs(now / o.p - 1) < REWRITE) return;
-      o.q = o.side === "sell" && was[o.id] === o.q ? st.units[o.id] : Math.floor(o.q * o.p / now);
+      o.q = o.side === "sell" && was[o.id] === o.q ? st.units[o.id] || 0 : Math.floor(o.q * o.p / now);
       o.p = now;
     });
+    if (st.pend) {
+      st.pend.orders = st.pend.orders.filter(function (o) { return o.q > 0; });
+      if (!st.pend.orders.length) st.pend = null;
+    }
     var bq = st.bench.q && rescale(st, "#bench", cal, st.bench.q);
     if (bq && !bq.bad) {
       st.bench.q = bq.q; st.bench.cash += bq.cash;
@@ -541,6 +557,12 @@
     if (orders.length && (gone.length || shut.length)) {
       note(st, X, gone.length ? "缺價:" + gone.join("、") + " 沒有當日收盤價,當天不交易,整批順延"
         : "美股休市:沒有新的美股收盤價,整批順延到下一個交易日");
+      orders = []; st.redo = true;
+    }
+    /* 昨天決定要賣的那檔今天才被暫停:買單原本要用那筆錢,一起順延重新算 */
+    var held0 = orders.length ? st.pend ? st.pend.orders.filter(function (o) { return o.side === "sell" && frozen[o.id]; }) : [] : [];
+    if (held0.length && orders.some(function (o) { return o.side === "buy"; })) {
+      note(st, X, "暫停中不能賣:" + held0.map(function (o) { return o.id; }).join("、") + ",同一批買單一起順延");
       orders = []; st.redo = true;
     }
     orders.sort(function (a, b) { return a.side === b.side ? 0 : a.side === "sell" ? -1 : 1; });
@@ -689,7 +711,7 @@
     for (id in all) {
       if (c.frozen[id]) continue;
       var w = (c.val[id] || 0) / V;
-      if (tg[id] ? EG.offBand(w, tg[id], { DRIFT: cfg.drift }) : w >= cfg.minTrade) off = true;
+      if (tg[id] ? EG.offBand(w, tg[id], { DRIFT: cfg.drift }) : w > 0 && w >= cfg.minTrade) off = true;
     }
     if (!off) return;
 
@@ -712,6 +734,20 @@
           : "強勢分數 " + pctText(r.s) + ",排第 " + r.n + ",買到 " + goal) });
       }
     });
+    /* 有持股被暫停時,它佔著的錢拿不出來:買單只能用「現金＋這批賣得的錢－該留的現金」,不夠就等比例縮小 */
+    if (Object.keys(st.units).some(function (h) { return c.frozen[h]; })) {
+      var cost = 0, room = st.cash - V;
+      for (id in tg) room += tg[id] * V;
+      orders.forEach(function (o) {
+        var v = o.q * at(mkt.px[o.id], X);
+        if (o.side === "buy") cost += v; else room += v;
+      });
+      if (cost > room) orders = orders.filter(function (o) {
+        if (o.side === "sell") return true;
+        o.q = Math.floor(o.q * Math.max(0, room) / cost);
+        return o.q > 0 && o.q * at(mkt.px[o.id], X) >= min;
+      });
+    }
     keep();
   }
 
@@ -823,7 +859,7 @@
       var q = st.units[id] || 0, v = Math.round(q * (st.last_px[id] || 0)), tg = t[id] || 0, w = eq > 0 ? v / eq : 0;
       sum += tg;
       return { id: id, name: names[id] || "", q: q, px: st.last_px[id] || null, v: v, w: w, t: tg,
-        off: tg ? EG.offBand(w, tg, { DRIFT: cfg.drift }) : w >= cfg.minTrade, susp: st.susp[id] || null };
+        off: tg ? EG.offBand(w, tg, { DRIFT: cfg.drift }) : w > 0 && w >= cfg.minTrade, susp: st.susp[id] || null };
     }).sort(function (a, b) { return b.w - a.w || b.t - a.t || (a.id < b.id ? -1 : 1); });
     return { rows: rows, risk: !!st.risk, cash: { v: st.cash, w: eq > 0 ? st.cash / eq : 0, t: st.risk ? Math.max(cfg.riskCash, 1 - sum) : 1 - sum } };
   }
@@ -860,7 +896,19 @@
       || typeof s.startOn !== "string" || !Number.isFinite(s.peak) || !Number.isFinite(s.mdd)
       || Object.keys(s.units).some(function (k) { return !isPos(s.last_px[k]); })
       || (s.pend && (typeof s.pend.d !== "string" || !Array.isArray(s.pend.orders) || !s.pend.orders.length))) return "欄位缺漏";
-    if (validateCfg(currentCfg(s))) return "設定無效";
+    /* 畫面會直接拿來用的欄位:形狀不對就會讓整頁打不開,連還原的按鈕都看不到 */
+    var day = function (x) { return typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x); }, str = function (x) { return typeof x === "string"; };
+    var bad = function (list, ok) { return !list.every(function (x) { return !!x && typeof x === "object" && ok(x); }); };
+    if (!day(s.startOn) || (s.last !== null && !day(s.last)) || (s.picks !== null && !(Array.isArray(s.picks) && s.picks.every(str)))
+      || (s.halt && !(day(s.halt.d) && str(s.halt.why)))
+      || bad(s.pool, function (p) { return str(p.id) && str(p.sym) && str(p.name); })
+      || bad(s.days, function (d) { return day(d.d) && Number.isFinite(d.c); })
+      || bad(s.trades, function (t) { return day(t.d) && str(t.id) && str(t.why) && (t.side === "buy" || t.side === "sell")
+        && ["q", "px", "fill", "gross", "fee", "tax", "cash"].every(function (k) { return Number.isFinite(t[k]); }); })
+      || bad(s.notes, function (n) { return str(n.d) && str(n.to) && str(n.t) && str(n.k); })
+      || bad(s.rounds, function (r) { return Number.isFinite(r.capital) && Number.isFinite(r.ret) && Number.isFinite(r.mdd); })
+      || (s.pend && bad(s.pend.orders, function (o) { return str(o.id) && str(o.why) && Number.isFinite(o.q); }))) return "欄位格式不正確";
+    if (bad(s.cfgs, function (c) { return day(c.on) && !!c.cfg && !validateCfg(c.cfg); })) return "設定無效";
     return s.halt ? null : audit(s);
   }
 
@@ -880,7 +928,7 @@
     if (!o || o.kind !== KIND) return { error: o && (o.units || o.inst) ? "這是真實持倉的備份,不是機器人的" : "這不是機器人的備份檔" };
     var why;
     try {
-      why = validateState(o.state) || (hasMarkup(o.state) ? "內容含有不允許的字元" : null)
+      why = (hasMarkup(o.state) ? "內容含有不允許的字元" : null) || validateState(o.state)
         || (o.state.pool.some(function (p) { return !p || !codeOk(p.id) || [p.id, p.id + ".TW", p.id + ".TWO"].indexOf(p.sym) < 0; }) ? "標的代碼不正確" : null);
     } catch (e) { why = "欄位缺漏"; }
     return why ? { error: why } : { state: o.state };

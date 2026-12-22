@@ -89,7 +89,7 @@ describe('共用抓價 · 所有入口失敗撤除舊資料',()=>{
     const nodes={};const $=id=>nodes[id]||(nodes[id]={innerHTML:'old order',textContent:'',replaceChildren(){this.innerHTML=''}});
     let fail=true;
     const context={$,Q:{sig:{old:true},px:{TEST:50},fx:32,hb:{}},marketLoadState:'ready',
-      LIVE:()=>[{id:'TEST'}],sanad:x=>x,fetchHb:async()=>null,fetchPx:async()=>60,
+      EG:require('../engine/engine.js'),todayTPE:()=>'2026-12-02',LIVE:()=>[{id:'TEST'}],sanad:x=>x,fetchHb:async()=>null,fetchPx:async()=>60,
       j:async p=>{if(p==='/signal'){if(fail)throw Error('synthetic offline');return {fresh:true}}return {last:['2026-12-01',33]}},
       render(){},renderHealth(){},setVerdict(){}};
     vm.createContext(context);vm.runInContext(html.slice(from,to),context);

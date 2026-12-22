@@ -186,7 +186,9 @@ input,select,textarea{background:var(--ground);border:1px solid var(--control);c
 textarea{height:auto;padding:10px 11px;line-height:1.5;resize:vertical}
 /* 解析結果:確認過才寫入,所以先用一張表把「現在 → 解析出來」攤開 */
 .prev{width:100%;border-collapse:collapse;font-size:var(--fs-small);margin-top:14px}
-.prev th{font-size:var(--fs-small);color:var(--muted);font-weight:400;text-align:right;padding:0 0 8px}
+.prev th{font-size:var(--fs-small);white-space:nowrap;color:var(--muted);font-weight:400;text-align:right;padding:0 0 8px}
+.prevBox{overflow-x:auto}
+.prev th:not(:first-child),.prev td:not(:first-child){padding-left:10px}
 .prev th:first-child{text-align:left}
 .prev td{padding:9px 0;text-align:right;border-top:1px solid var(--rule);
   font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -286,12 +288,14 @@ button.link:hover{color:var(--text);background:transparent}
   .morelink{padding:14px 0}
   nav a.on::after{left:50%;transform:translateX(-50%);width:28px}
   .mark,.scope{display:none}
-  main{padding:var(--pad) var(--pad) 92px}
+  main{padding:var(--pad) var(--pad) calc(92px + env(safe-area-inset-bottom))}
   .holds,.grid2,.sec-row,#sugBox{grid-template-columns:1fr}
   /* 隱藏數據的按鈕和標題同一排,不再自己佔掉一排 */
-  .wrap{position:relative}
+  .wrap{position:relative;display:flow-root}
   .privacybar{position:absolute;right:0;top:0;margin:0}
   #privacyHint{display:none}
+  /* 這兩條提示排在最上面,要讓出右上角按鈕的高度 */
+  #privacyNote,#saveWarn{margin-top:56px}
   .titlebar .lead{min-width:100%}
   .titlebar h1{min-height:48px;padding-right:140px}
   .hrow{flex-wrap:nowrap}
@@ -738,6 +742,10 @@ const EG=window.ETFEngine;
 const P=EG.PARAMS;
 /* 儲存格式的預設欄位。開機與跨分頁同步共用:合法的備份可以省略欄位 */
 function normalize(o){
+  /* 舊版匯入時沒檢查過的壞資料可能已經在瀏覽器裡:形狀不對就當作沒有,不讓整頁打不開 */
+  const obj=function(x){return x&&typeof x==="object"&&!Array.isArray(x)?x:null};
+  o.units=obj(o.units);o.cost=obj(o.cost);o.prem=obj(o.prem);if(!Array.isArray(o.log))o.log=[];
+  if(Array.isArray(o.inst))o.inst=o.inst.filter(obj);
   o.units=o.units||{};o.cost=o.cost||{};o.prem=o.prem||{};o.log=o.log||[];o.peak=Number.isFinite(o.peak)?o.peak:0;
   o.tierTc=Number.isFinite(o.tierTc)?o.tierTc:P.BASE;
   o.worker=o.worker||"https://green-term-c0ddetf2x-worker.marschannewtag.workers.dev";
@@ -902,15 +910,14 @@ async function fetchPx(i){
   if(i.src==="tw"){
     /* /tw 偶爾回 502。失敗和「有回應但沒有價格」一樣,都要走備援 */
     const d=await j("/tw?no="+id).then(null,function(){return null});
-    let p=(d&&d.realtime&&d.realtime.price!=null)?+d.realtime.price:NaN;
-    if(!fin(p)&&d&&d.month_daily&&d.month_daily.length)p=+d.month_daily[d.month_daily.length-1][1];
+    const p=(d&&d.realtime&&d.realtime.price!=null)?+d.realtime.price:NaN;
     if(fin(p))return p;
+    const m=d&&d.month_daily&&d.month_daily.length?EG.freshPrice(d.month_daily[d.month_daily.length-1],todayTPE()):null;
+    if(m)return m;
   }
   const s=i.src==="tw"?i.id+".TW":i.id,y=await j("/quotes?symbols="+encodeURIComponent(s));
-  const last=y&&y[s]&&y[s].last;
-  /* 備援報價帶日期:太舊就當缺價,讓閘門擋下,不拿舊價算訂單 */
-  if(!last||!(EG.staleDays({asof:{spx:last[0]}},todayTPE())<=P.STALE))return null;
-  return sanad(+last[1]);
+  /* 帶日期的報價太舊就當缺價,讓閘門擋下,不拿舊價算訂單 */
+  return EG.freshPrice(y&&y[s]&&y[s].last,todayTPE());
 }
 /* 扳機遲滯要知道「上次是否已觸發」,那是每日監控的心跳(同網域、只含市場資料)。
    拿不到就回 null,當作未觸發,退回無遲滯的原始判斷,不擋任何東西。 */
@@ -938,7 +945,7 @@ async function fetchOnce(){
   let res;
   try{res=await Promise.all([
     j("/signal"),
-    j("/fx").then(function(d){return sanad(d&&d.last&&d.last[1])},function(){return null}),
+    j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),
     fetchHb(),
   ].concat(list.map(function(i){return fetchPx(i).then(null,function(){return null})})));}
   catch(e){
@@ -1033,6 +1040,8 @@ function render(mutate){
   pill.className="pill "+((risk||sigErr)?"risk":"ok");
   pill.textContent=sigErr?"市場訊號無效 · 不可依此操作"
     :(risk?"風險期 · 凍結投入，僅允許減碼":"正常期 · 依三層引擎執行");
+  const doubt=sigErr?"":EG.signalDoubt(s,todayTPE());
+  if(doubt){pill.className="pill risk";pill.textContent=doubt+" · 不可依此操作"}
   if(marketLoadState==="error"||marketLoadState==="loading"||marketLoadState==="calculation-error"){
     pill.className="pill risk";
     pill.textContent=marketLoadState==="calculation-error"?"月檢處理出錯"
@@ -1291,7 +1300,7 @@ $("btnAuto").onclick=async function(){
     const cap=capNow();
     if(cap.v==null){toast(cap.why);$("btnAuto").disabled=false;return}
     const capTWD=cap.v;
-    const plan0={units:{},cash:0};let spend=0;
+    const plan0={kind:"auto",units:{},cash:0,orders:[]};let spend=0;
     let orders="",same=true;
     for(const i of LIVE()){const pt=pxTWD(i);
       const cur=S.units[i.id]||0;
@@ -1301,12 +1310,19 @@ $("btnAuto").onclick=async function(){
       if(Math.abs(sh-cur)*pt<capTWD*P.MIN_TRADE_FRACTION)sh=cur;
       const du=sh-cur;
       plan0.units[i.id]=sh;spend+=sh*pt;
-      if(du){same=false;
+      if(du){same=false;plan0.orders.push({id:i.id,side:du>0?"buy":"sell",shares:Math.abs(du),amount:Math.abs(du)*pt});
         orders+="<div class='sug"+(du<0?" sell":"")+"'>"+orderRow(i.id,du>0,Math.abs(du),Math.abs(du)*pt,"每股 "+fmt(Q.px[i.id],2)+" · 目前 "+fmt(cur)+" → 目標 "+fmt(sh)+" 股")+"</div>";}
     }
     let html="<div class='sug hold'>依目標配置重分配你現在的 "+fmt(capTWD)+" TWD(持股市值 + 現金)。以下是<b>與目前持倉的差額</b>,請至券商執行;實際成交不同時至設定頁校正:</div>"
       +(same?"<div class='sug hold'>目前持倉已符合目標，無需交易。</div>":orders);
     plan0.cash=capTWD-spend;
+    /* 和月檢一樣,訂單先過不變量檢查;違反就不顯示 */
+    const broken=EG.checkInvariants(plan0,engCtx(),{V:capTWD,cash:totals().cash,risk:false});
+    if(broken.length){
+      setVerdict("暫不分配","算出來的結果沒通過檢查，沒有顯示訂單，也沒有更動任何紀錄。","bad");
+      $("sugBox").innerHTML=broken.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
+      go("today");log("自動分配中止:"+broken.join(" / "));$("btnAuto").disabled=false;return;
+    }
     html+="<div class='sug hold'>目標現金 "+fmt(plan0.cash)+" TWD(約 "+(plan0.cash/capTWD*100).toFixed(1)+"%，定存/貨幣基金)。交易完成後帳戶現金應接近此數。</div>";
     /* 只列清單,不動紀錄:還沒去券商下單就先改寫,紀錄會和實際帳戶不符 */
     if(!same)html+="<div style='margin-top:14px'><button id='btnApply'>已照單下單 → 一鍵套用持倉</button></div>";
@@ -1325,7 +1341,7 @@ $("btnAdd").onclick=async function(){
     /* 沒有報價時每一檔的缺口都算不出來,allocateCash 只能回「每一檔都已達到
        或超過目標權重」——把「抓不到價」講成「不用買」,而新裝置正是最常遇到
        的情況。沒有訊號時 st.risk 是 undefined,風險閘門等於不存在。 */
-    if(!Q.sig||LIVE().some(function(i){return !fin(Q.px[i.id])})){
+    if(!Q.sig||!fin(Q.fx)||LIVE().some(function(i){return !fin(Q.px[i.id])})){
       $("btnAdd").disabled=true;$("btnAdd").textContent="抓價中…";
       try{await fetchAll()}catch(e){ }
       $("btnAdd").disabled=false;$("btnAdd").textContent="算這筆錢該怎麼分";
@@ -1405,7 +1421,7 @@ async function parsePaste(){
   const d=EG.diffHoldings(engCtx(),PARSED);
   PZERO=d.missing.map(function(m){return m.id});
   const sign=function(n){return (n>0?"+":"")+fmt(n)};
-  $("pasteOut").innerHTML="<table class='prev'><thead><tr><th>代碼</th><th>目前股數</th>"
+  $("pasteOut").innerHTML="<div class='prevBox'><table class='prev'><thead><tr><th>代碼</th><th>目前股數</th>"
     +"<th>解析股數</th><th>差額</th><th>解析成本</th></tr></thead><tbody>"
     +PARSED.map(function(x){
       const c=d.changed.filter(function(y){return y.id===x.id})[0];
@@ -1418,10 +1434,10 @@ async function parsePaste(){
     +d.missing.map(function(m){
       return "<tr class='gone'><td>"+esc(m.id)+" 未出現</td><td>"+fmt(m.units)
         +"</td><td>0</td><td>"+fmt(-m.units)+"</td><td>—</td></tr>"}).join("")
-    +"</tbody></table>"
+    +"</tbody></table></div>"
     +(d.changed.length
-      ?"<div class='sug'>"+d.changed.length+" 檔要改。套用後持股市值會從 "
-        +fmt(d.valueFrom)+" 變成 "+fmt(d.valueTo)+"("+sign(Math.round(d.valueDelta))+" TWD)。</div>"
+      ?"<div class='sug'>"+d.changed.length+" 檔要改。"+(LIVE().some(function(i){return pxTWD(i)==null})?"報價沒有抓齊，暫時算不出市值變化。":"套用後持股市值會從 "
+        +fmt(d.valueFrom)+" 變成 "+fmt(d.valueTo)+"("+sign(Math.round(d.valueDelta))+" TWD)。")+"</div>"
       :"<div class='sug hold'>股數與 App 記的完全一致，不需要更新。</div>")
     /* 「持倉就是我貼的」:沒出現的視為已出清。原本是原封不動留著,
        賣光的部位會變成幽靈,繼續被算進總值、繼續產生下單建議。
@@ -1742,7 +1758,9 @@ document.addEventListener("change",function(e){
     const all=jobs.length;let done=0;
     await Promise.all([1,2,3,4,5,6].map(async function(){
       while(jobs.length){
-        const w=jobs.shift(),r=await history(w[2]);
+        const w=jobs.shift();let r=await history(w[2]);
+        /* 從真實持倉複製來的代碼不知道是上市還是上櫃:.TW 沒有就查 .TWO */
+        if(r.gone&&/\.TW$/.test(w[2]))r=await history(w[2].replace(/\.TW$/,".TWO"));
         if(r.h)w[0][w[1]]=r.h;else if(r.gone&&w[0]===out.px)out.gone[w[1]]=1;
         $("rbStamp").textContent="抓取價格 "+(++done)+" / "+all;
       }
@@ -2055,7 +2073,7 @@ document.addEventListener("change",function(e){
     $("rbRounds").innerHTML=st.rounds.slice().reverse().map(function(r){
       return "<div><span>"+r.from+" – "+r.to+"</span><span class='r'>"+pct(r.ret)+"</span><small>"+modeName(r.mode)+" · 初始 "+fmt(r.capital)+"</small><small class='r'>最大跌幅 "+p1(r.mdd)+"</small></div>"}).join("");
   }
-  try{draw()}catch(e){box.innerHTML="";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
+  try{draw()}catch(e){box.innerHTML="<button class='sec' data-restore>從備份還原</button>";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
 })();
 async function start(){
   start.day=todayTPE();
@@ -2063,7 +2081,7 @@ async function start(){
   if(LIVE().some(function(i){return (S.units[i.id]||0)>0})){await runCheck();return}
   try{
     const got=await Promise.all([j("/signal"),
-      j("/fx").then(function(d){return sanad(d&&d.last&&d.last[1])},function(){return null}),fetchHb()]);
+      j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),fetchHb()]);
     /* 等待期間使用者已經按了月檢:以那一次為準,不拿這份蓋掉 */
     if(marketLoadState!=="idle")return;
     Q.sig=got[0];Q.fx=got[1];Q.hb=got[2];

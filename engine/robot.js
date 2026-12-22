@@ -223,7 +223,8 @@
   }
 
   /* ── 市場資料 ───────────────────────────────────────────────────
-     raw = { px:{代碼:[[日期,收盤],…]}, spx, vix, brent, inr, fx(美元兌台幣) }
+     raw = { px:{代碼:[[日期,收盤],…]}, spx, vix, brent, inr, fx(美元兌台幣),
+             gone:{代碼:1}  來源有回應、但說沒有這個代碼(和連線失敗不同) }
      prepare 之後 px 一律是「台股交易日 → 台幣價」,後面的程式不必分市場 */
 
   /** 整理一條序列:去掉無效值、排序、同日取最後一筆 */
@@ -268,6 +269,12 @@
   /** 漲跌換成倍率,漲跌兩邊對稱:-50% 與 +100% 都是 2 倍 */
   function factor(r) { return r >= 0 ? 1 + r : 1 / (1 + r); }
 
+  /** 已移出、手上也沒有,而且來源明說沒有這個代碼(raw.gone):不讓它永遠卡住整個模擬 */
+  function dropped(st, k, raw) {
+    return k !== BENCH && !!(raw && raw.gone && raw.gone[k]) && !st.units[k]
+      && !activePool(st).some(function (p) { return p.id === k; });
+  }
+
   /** 整理成模擬用的市場資料。lack = 缺了哪些 */
   function prepare(st, raw) {
     var need = needed(st), lack = [], m = { px: {}, lack: lack }, k, us = false;
@@ -275,7 +282,7 @@
     for (k in need) {
       m.px[k] = clean(raw && raw.px && raw.px[k]);
       /* 空陣列 = 確實還沒有歷史(剛上市);沒有這個鍵 = 這次沒抓到 */
-      if (!(raw && raw.px && Array.isArray(raw.px[k])) || (k === BENCH && !m.px[k].length)) lack.push(k);
+      if (Array.isArray(raw && raw.px && raw.px[k]) ? k === BENCH && !m.px[k].length : !dropped(st, k, raw)) lack.push(k);
     }
     for (k in need) if (marketOf(k) === "us") { us = true; m.px[k] = toTWD(m.px[k], m.fx, m.px[BENCH]); }
     if (!(raw && Array.isArray(raw.brent))) lack.push("布蘭特原油");
@@ -444,7 +451,12 @@
     var mkt = prepare(st, raw), lack = mkt.lack;
     /* 少抓一條就硬跑,會把「這次連線失敗」永久記成「那天缺價」,
        和每天打開的結果就不一樣了。整批不動,下次再試。 */
-    if (lack.length) return { state: st0, ran: [], error: "這次抓不到:" + lack.join("、") + "。沒有推進任何一天,稍後再試" };
+    if (lack.length) {
+      var gone = lack.filter(function (k) { return raw && raw.gone && raw.gone[k] && k !== BENCH; });
+      return { state: st0, ran: [], lack: lack, gone: gone, error: gone.length
+        ? "資料來源找不到 " + gone.join("、") + ",可能下市或改了代碼。沒有推進任何一天,紀錄不受影響。若之後仍然找不到,把它移出水池就會繼續"
+        : "這次抓不到:" + lack.join("、") + "。沒有推進任何一天,紀錄不受影響,稍後再試" };
+    }
 
     var cal = mkt.px[BENCH];
     if (st.last && cal[0][0] > st.last) {

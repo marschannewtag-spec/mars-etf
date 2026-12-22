@@ -379,6 +379,7 @@ body.private #view-robot .rb-private{visibility:hidden!important}
 <main><div class="wrap"><div class="privacybar"><span id="privacyHint">資料留在本機瀏覽器</span><button class="sec" id="btnPrivacy" aria-pressed="false">隱藏個人數據</button></div>
 
 <!-- ═══ 今日 ═══ -->
+<div id="saveWarn" class="sug block" role="alert" style="margin-bottom:var(--gap)" hidden>瀏覽器存不進資料（容量已滿或無痕模式）。畫面上的變更還沒有存起來，請先到「備份與進階」匯出一份。</div>
 <div class="view active" id="view-today">
   <div class="titlebar">
     <div class="lead"><h1>本月檢查</h1><div class="heroSub">先確認資料，再看結論，最後核對成交。</div></div>
@@ -392,7 +393,7 @@ body.private #view-robot .rb-private{visibility:hidden!important}
   <div class="health" id="dataHealth" role="status"><strong>資料健康</strong><span>等待市場資料</span></div>
   <!-- 一句話結論。原本要讀完整張訂單清單才知道這個月要不要動。 -->
   <div class="verdictCard">
-    <div class="vhead"><span class="pill ok" id="lampPill">連線中…</span></div>
+    <div class="vhead"><span class="pill" id="lampPill">連線中…</span></div>
     <div class="privacy-verdict">分享模式 · 個人數據已隱藏</div>
     <div class="verdict" id="verdict">讀取中</div>
     <div class="verdictSub" id="verdictSub">正在向資料來源要市場訊號</div>
@@ -663,8 +664,31 @@ function setVerdict(big,sub,tone){
   $("verdict").className="verdict"+(tone?" "+tone:"");
   $("verdictSub").textContent=sub||"";
 }
-function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(function(){t.style.display="none"},2800)}
-const save=function(){localStorage.setItem("etf2x",JSON.stringify(S))};
+function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";
+  clearTimeout(toast.t);toast.t=setTimeout(function(){t.style.display="none"},Math.max(2800,m.length*110))}
+/* savedText:這個分頁最後一次讀到或寫入的內容。和儲存空間不同,就代表別的分頁改過。 */
+let savedText=localStorage.getItem("etf2x"),leaving=false;
+/* 寫不進去(容量滿、無痕模式)時不丟例外打斷流程,但提示要一直留著,直到真的存進去 */
+const save=function(){
+  if(leaving)return false;
+  const t=JSON.stringify(S);
+  try{localStorage.setItem("etf2x",t);savedText=t;$("saveWarn").hidden=true;return true}
+  catch(e){$("saveWarn").hidden=false;return false}
+};
+/* 兩個分頁各有一份 S,後存的會把先存的整份蓋掉。別的分頁寫入就換成最新的。
+   這裡絕不可以寫入:寫入又會通知對方,兩邊會無限互相觸發。 */
+function syncTabs(){
+  const t=localStorage.getItem("etf2x");
+  if(!t||t===savedText)return;
+  let o;try{o=JSON.parse(t)}catch(e){return}
+  if(!o||!Array.isArray(o.inst))return;
+  savedText=t;
+  INST.splice.apply(INST,[0,INST.length].concat(o.inst));
+  Object.keys(S).forEach(function(k){delete S[k]});
+  Object.assign(S,o,{inst:INST});
+  initUI();dropPlan();render(false);
+  toast("另一個分頁更新了持倉，這裡已換成最新的");
+}
 const log=function(m){S.log.unshift(new Date().toISOString().slice(0,16).replace("T"," ")+" · "+m);S.log=S.log.slice(0,500);save();renderLog()};
 let Q={px:{},fx:null,sig:null,hb:null};
 let marketLoadState="idle";
@@ -677,6 +701,7 @@ function go(v){
   $("view-"+v).classList.add("active");
   window.scrollTo(0,0);
 }
+window.addEventListener("storage",function(e){if(e.key==="etf2x")syncTabs()});
 document.querySelectorAll("[data-v]").forEach(function(a){
   a.onclick=function(e){e.preventDefault();go(a.dataset.v)};
 });
@@ -737,7 +762,7 @@ function initUI(){
     else i[e.dataset.if]=e.value.trim();
     /* 只在未設定時補預設值。原本無條件寫 "tw",會把匯入的美股標的
        在使用者編輯任一欄位時改成台股來源,報價從此抓不到 */
-    i.src=i.src||"tw";save();renderWeights();
+    i.src=i.src||"tw";save();renderWeights();dropPlan();
     /* 不可在此重繪 instBox:change 是失焦時才觸發,整區重建會把使用者
        剛 tab 進去的下一個欄位一起摧毀,導致無法用鍵盤走完一列 */
     if(e.dataset.if==="id"){e.value=i.id;renderUnits()}
@@ -747,7 +772,7 @@ function initUI(){
     if(!confirm("刪除標的 "+(gone.id||"(空白)")+"?"))return;
     /* 持股必須一起刪:畫面是用 S.units[id]||0 畫的,殘留值會在同一代碼加回來時復活 */
     if(gone.id){delete S.units[gone.id];delete S.cost[gone.id]}
-    INST.splice(+e.dataset.del,1);save();initUI();
+    INST.splice(+e.dataset.del,1);save();initUI();dropPlan();render(false);
   }});
   renderLog();renderWeights();
 }
@@ -762,14 +787,17 @@ function sanad(x){return fin(x)?x:null}
 async function fetchPx(i){
   const id=encodeURIComponent(i.id);
   if(i.src==="tw"){
-    const d=await j("/tw?no="+id);
+    /* /tw 偶爾回 502。失敗和「有回應但沒有價格」一樣,都要走備援 */
+    const d=await j("/tw?no="+id).then(null,function(){return null});
     let p=(d&&d.realtime&&d.realtime.price!=null)?+d.realtime.price:NaN;
     if(!fin(p)&&d&&d.month_daily&&d.month_daily.length)p=+d.month_daily[d.month_daily.length-1][1];
-    if(!fin(p)){const y=await j("/quotes?symbols="+id+".TW");p=+y[i.id+".TW"].last[1]}
-    return sanad(p);
+    if(fin(p))return p;
   }
-  const y=await j("/quotes?symbols="+id);
-  return sanad(+y[i.id].last[1]);
+  const s=i.src==="tw"?i.id+".TW":i.id,y=await j("/quotes?symbols="+encodeURIComponent(s));
+  const last=y&&y[s]&&y[s].last;
+  /* 備援報價帶日期:太舊就當缺價,讓閘門擋下,不拿舊價算訂單 */
+  if(!last||!(EG.staleDays({asof:{spx:last[0]}},todayTPE())<=P.STALE))return null;
+  return sanad(+last[1]);
 }
 /* 扳機遲滯要知道「上次是否已觸發」,那是每日監控的心跳(同網域、只含市場資料)。
    拿不到就回 null,當作未觸發,退回無遲滯的原始判斷,不擋任何東西。 */
@@ -777,7 +805,13 @@ function fetchHb(){
   return fetch("monitor/heartbeat.json",{signal:AbortSignal.timeout(15000),cache:"no-store"})
     .then(function(r){return r.ok?r.json():null}).then(null,function(){return null});
 }
+/* 月檢、試算、解析庫存、自動分配都會抓價。同時觸發時共用同一次,
+   否則先開始的可能後回來,把新報價蓋成舊的。 */
 async function fetchAll(){
+  if(!fetchAll.now)fetchAll.now=fetchOnce().finally(function(){fetchAll.now=null});
+  return fetchAll.now;
+}
+async function fetchOnce(){
   /* 所有抓價入口共用失效處理,不能只在月檢撤下舊建議。 */
   $("sugBox").replaceChildren();$("addOut").replaceChildren();
   Q={px:{},fx:null,sig:null,hb:null};
@@ -856,6 +890,20 @@ $("btnPrivacy").onclick=function(){
   this.textContent=hidden?"顯示個人數據":"隱藏個人數據";
   $("privacyHint").textContent=hidden?"僅遮蔽畫面；匯出檔仍含完整資料":"資料留在本機瀏覽器";
 };
+/* 訂單是照按下月檢那一刻的持倉算的。持倉、現金或目標一改,留在畫面上的
+   訂單就是錯的,而「一鍵套用」會用它把剛改的數字蓋掉,所以整組撤下。 */
+function dropPlan(){
+  $("addOut").innerHTML="";$("pasteOut").innerHTML="";
+  if(!$("sugBox").innerHTML)return;
+  $("sugBox").innerHTML="";
+  setVerdict("持倉或設定已變更","剛才的訂單已撤下。請重新執行月度檢查。","");
+}
+/* 溢價空白代表「不知道」,不是 0:存成 0 會被當成「沒有溢價」 */
+function setPrem(id,v){
+  const x=String(v).trim()===""?NaN:+v;
+  if(Number.isFinite(x))S.prem[id]=x;else delete S.prem[id];
+  save();
+}
 function render(mutate){
   renderHealth();
   $("vixLabel").textContent="VIX · 門檻 "+P.VIX_THRESHOLD;
@@ -953,7 +1001,7 @@ function render(mutate){
       +" ("+(tot.pnl>=0?"+":"")+(tot.pct*100).toFixed(2)+"%)"
       +(tot.missing?" · "+tot.missing+" 檔成本未知,未計入":"")
     : "成本未知——到設定頁貼上券商庫存就能算損益");
-  document.querySelectorAll("[data-p]").forEach(function(e){e.onchange=function(){S.prem[e.dataset.p]=+e.value;save()}});
+  document.querySelectorAll("[data-p]").forEach(function(e){e.onchange=function(){setPrem(e.dataset.p,e.value);dropPlan()}});
   const cV=fin(V)?V:1;
   $("aCore").style.width=(coreV/cV*100)+"%";$("aSat").style.width=(satV/cV*100)+"%";$("aCash").style.width=(cash/cV*100)+"%";
   $("lgCore").textContent=(coreV/cV*100).toFixed(1)+"%";$("lgSat").textContent=(satV/cV*100).toFixed(1)+"%";$("lgCash").textContent=(cash/cV*100).toFixed(1)+"%";
@@ -998,7 +1046,7 @@ function makePlan(st){
     head:planHead(plan),headSide:plan.kind==="trim"?"sell":"buy"
   };
 }
-async function applyPlan(plan,tag,keepHtml){
+async function applyPlan(plan,tag){
   /* 先算現金再寫持倉:算不出來時整筆都不套用,不可只寫一半。
      原本外層包 Math.max(0, ...),美元現金超過計畫現金時會無聲歸零,
      總資產憑空蒸發還會寫進峰值,污染之後所有回撤計算。 */
@@ -1012,9 +1060,9 @@ async function applyPlan(plan,tag,keepHtml){
   for(const k in plan.units)S.units[k]=plan.units[k];
   for(const k in nc){if(nc[k]==null)delete S.cost[k];else S.cost[k]=nc[k]}
   S.cashTWD=c;
-  save();initUI();toast("持倉已自動套用");log("一鍵套用:"+tag);
+  const ok=save();
+  initUI();toast(ok?"持倉紀錄已更新":"沒有存進瀏覽器，重新整理後會消失");log("一鍵套用:"+tag);
   await runCheck();
-  if(keepHtml)$("sugBox").innerHTML=keepHtml+$("sugBox").innerHTML;
 }
 async function runCheck(){
   readUI();
@@ -1121,8 +1169,13 @@ $("btnAuto").onclick=async function(){
       +(same?"<div class='sug hold'>目前持倉已符合目標,無需交易。</div>":orders);
     plan0.cash=capTWD-spend;
     html+="<div class='sug hold'>目標現金 "+fmt(plan0.cash)+" TWD(約 "+(plan0.cash/capTWD*100).toFixed(1)+"%,定存/貨幣基金)。交易完成後帳戶現金應接近此數。</div>";
+    /* 只列清單,不動紀錄:還沒去券商下單就先改寫,紀錄會和實際帳戶不符 */
+    if(!same)html+="<div style='margin-top:14px'><button id='btnApply'>已照單下單 → 一鍵套用持倉</button></div>";
     go("today");
-    await applyPlan(plan0,"自動分配",html);
+    setVerdict(same?"持倉已符合目標":"依目標重新分配",same?"不需要交易。":"下面是與目前持倉的差額。還沒有更動任何紀錄。","");
+    $("sugBox").innerHTML=html;
+    if(!same)$("btnApply").onclick=function(){return applyPlan(plan0,"自動分配")};
+    log("自動分配試算:"+fmt(capTWD)+" TWD");
   }catch(e){toast("失敗:"+e)}
   $("btnAuto").disabled=false;
 };
@@ -1186,16 +1239,18 @@ $("btnMC").onclick=async function(){
   log("MC:capTWD="+fmt(capTWD));
 };
 let PARSED=null,PZERO=null;
-$("btnParse").onclick=async function(){
+$("btnParse").onclick=parsePaste;
+async function parsePaste(){
   /* 空白的框不是「找不到代碼」:貼圖片進 textarea 不會留下任何文字,
      原本那句話等於在回答一段空字串,訊息沒說錯但完全沒幫到人。 */
   if(!$("pasteBox").value.trim()){
     $("pasteOut").innerHTML="<div class='sug hold'>上面的框是空的。貼上券商庫存的文字,"
       +"或直接把截圖貼進來 / 按「選截圖」。</div>";return;
   }
-  /* 解析的安全機制是「股數 × 現價 ≈ 市值」。沒有報價就核對不了,每一列都會變成
+  /* 截圖那條路已經抓過一次,仍缺價就是真的抓不到,不再抓一輪。
+     解析的安全機制是「股數 × 現價 ≈ 市值」。沒有報價就核對不了,每一列都會變成
      「需確認」——而新裝置還原資料正是最需要它的時候,所以先把價抓回來。 */
-  if(LIVE().some(function(i){return !fin(Q.px[i.id])})){
+  if(!handleImage.busy&&LIVE().some(function(i){return !fin(Q.px[i.id])})){
     $("btnParse").disabled=true;$("btnParse").textContent="抓價中…";
     try{await fetchAll()}catch(e){toast("抓不到報價,解析結果需要逐欄人工核對")}
     $("btnParse").disabled=false;$("btnParse").textContent="解析";
@@ -1256,7 +1311,7 @@ $("btnParse").onclick=async function(){
       +"要納入就到上面的「標的配置」新增代碼並給它目標權重;不納入就忽略這句。</div>":"")
     +"<div style='margin-top:14px'><button id='btnPasteApply'>確認無誤,套用</button></div>";
   $("btnPasteApply").onclick=applyParsed;
-};
+}
 /* ── 截圖 → 文字 ────────────────────────────────────────────────
    OCR 只是「把圖變成文字」的輸入管道:辨識完的文字放進同一個框,
    解析與核對完全走原本那條路。parseBrokerPaste 的「股數 × 現價 ≈ 市值」
@@ -1342,6 +1397,8 @@ function ocrScore(text){
 }
 async function handleImage(file){
   if(!file)return;
+  if(handleImage.busy){toast("上一張還在辨識，請稍候");return}
+  handleImage.busy=true;
   const out=$("pasteOut");
   out.innerHTML="<div class='sug hold'>正在辨識截圖…第一次要下載辨識引擎(約 5MB),"
     +"之後瀏覽器會留著。同一張圖會用兩種方式各認一次再挑準的那份,"
@@ -1391,7 +1448,7 @@ async function handleImage(file){
       +"iPhone 在「照片」裡長按截圖上的文字 → 全選 → 拷貝;"
       +"Android 用 Google 相簿 → 鏡頭圖示 → 選取文字 → 複製。"
       +"複製完回來貼進上面的框再按「解析」。</div>";
-  }
+  }finally{handleImage.busy=false}
 }
 $("btnPickImg").onclick=function(){$("imgFile").click()};
 $("imgFile").onchange=function(){const f=this.files[0];this.value="";handleImage(f)};
@@ -1419,8 +1476,8 @@ async function applyParsed(){
      買回來時會沿用上一輪的成本,未實現損益從此是假的。 */
   (PZERO||[]).forEach(function(id){S.units[id]=0;delete S.cost[id]});
   const nz=(PZERO||[]).length;
-  save();initUI();$("pasteBox").value="";$("pasteOut").innerHTML="";PARSED=null;PZERO=null;
-  toast(nz?("持股已更新,"+nz+" 檔歸零"):"持股與成本已更新");
+  const ok=save();initUI();$("pasteBox").value="";$("pasteOut").innerHTML="";PARSED=null;PZERO=null;
+  toast(!ok?"沒有存進瀏覽器，重新整理後會消失":nz?("持股已更新,"+nz+" 檔歸零"):"持股與成本已更新");
   log("由券商庫存更新持股與成本"+(nz?("("+nz+" 檔歸零)"):""));
   await runCheck();
   /* 歸零之後組合總值掉下來,峰值只會往上不會往下——App 會看到一段
@@ -1442,10 +1499,12 @@ $("btnExport").onclick=function(){
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:"application/json"}));
   a.download="etf2x-changelog.json";a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
 };
 $("btnImport").onclick=function(){$("impFile").click()};
 $("impFile").onchange=function(){
   const f=this.files[0];if(!f)return;
+  this.value="";                      /* 不清掉的話,改好同一個檔再選一次不會有反應 */
   const r=new FileReader();
   r.onload=function(){
     try{const o=JSON.parse(r.result);
@@ -1458,19 +1517,22 @@ $("impFile").onchange=function(){
       if(o.worker&&o.worker!==S.worker&&!confirm(
         "這份備份會把市場資料來源改成:\n"+o.worker+"\n\n目前是:\n"+S.worker
         +"\n\n資料來源決定風險旗標。來源不明就按取消。"))return;
-      localStorage.setItem("etf2x",JSON.stringify(o));location.reload();
+      localStorage.setItem("etf2x",JSON.stringify(o));leaving=true;location.reload();
     }catch(e){toast("匯入失敗:"+e)}
   };r.readAsText(f);
 };
 $("btnResetPeak").onclick=function(){
   if(!confirm("重設組合峰值與分層狀態?(大額入金、ETF 分割/反分割後使用)"))return;
-  S.peak=0;S.tierTc=P.BASE;save();toast("已重設,下次月檢重建峰值");log("維護:重設峰值與分層");
+  S.peak=0;S.tierTc=P.BASE;save();dropPlan();toast("已重設,下次月檢重建峰值");log("維護:重設峰值與分層");
 };
 function renderLog(){$("logBox").innerHTML=S.log.slice(0,40).map(function(l){return "<div class='log'>"+esc(l)+"</div>"}).join("")||"<div class='log'>尚無紀錄</div>"}
 initUI();
 document.addEventListener("change",function(e){
   if(!e.target.matches("input,select")||e.target.dataset.p||e.target.type==="file")return;
+  /* 試算金額、貼上框不是持倉,改了不影響訂單 */
+  const before=JSON.stringify([S.units,S.cashTWD,S.cashUSD,S.worker]);
   readUI();
+  if(before!==JSON.stringify([S.units,S.cashTWD,S.cashUSD,S.worker]))dropPlan();
   /* 改完持有數就要重畫:原本只存檔不重繪,切到持倉頁還是上一次的數字 */
   render(false);
 });
@@ -1498,25 +1560,39 @@ document.addEventListener("change",function(e){
     say("機器人存檔無法使用("+why+")，已隔離備份。請重新啟用。","block");
     return null;
   }
-  const store=function(s){localStorage.setItem(KEY,JSON.stringify(s))};
+  const store=function(s){
+    try{localStorage.setItem(KEY,JSON.stringify(s))}
+    catch(e){throw new Error("瀏覽器存不進資料（容量已滿或無痕模式），這次的變更沒有存起來")}
+  };
   /* 操作一律先重讀存檔再改:另一個分頁可能已經往前跑了 */
   function change(f){
     const s=load();if(!s)return;
     try{store(f(s))}catch(e){toast(String(e.message||e));return}
     draw();run();
   }
+  /* 回傳 {h:歷史} 或 {gone:來源有回應但說沒有這個代碼}。連線失敗兩者都沒有 */
   async function history(sym){
+    let gone=false;
     for(let k=0;k<3;k++){
-      try{const q=(await j("/quotes?symbols="+encodeURIComponent(sym)))[sym];if(q&&Array.isArray(q.history)&&q.history.length)return q.history}catch(e){ }
-      await new Promise(function(r){setTimeout(r,400*(k+1))});
+      if(k)await new Promise(function(r){setTimeout(r,400*k)});
+      try{
+        const q=(await j("/quotes?symbols="+encodeURIComponent(sym)))[sym];
+        if(q&&Array.isArray(q.history)&&q.history.length)return {h:q.history};
+        gone=!!(q&&q.error);
+      }catch(e){gone=false}
     }
-    return null;
+    return {gone:gone};
   }
   async function market(st){
-    const need=R.needed(st),out={px:{}},jobs=Object.keys(need).map(function(id){return [out.px,id,need[id]]})
+    const need=R.needed(st),out={px:{},gone:{}},jobs=Object.keys(need).map(function(id){return [out.px,id,need[id]]})
       .concat([[out,"spx","^GSPC"],[out,"vix","^VIX"],[out,"brent","BZ=F"],[out,"inr","USDINR=X"],[out,"fx","TWD=X"]]);
+    const all=jobs.length;let done=0;
     await Promise.all([1,2,3,4,5,6].map(async function(){
-      while(jobs.length){const w=jobs.shift(),h=await history(w[2]);if(h)w[0][w[1]]=h}
+      while(jobs.length){
+        const w=jobs.shift(),r=await history(w[2]);
+        if(r.h)w[0][w[1]]=r.h;else if(r.gone&&w[0]===out.px)out.gone[w[1]]=1;
+        $("rbStamp").textContent="抓取價格 "+(++done)+" / "+all;
+      }
     }));
     return out;
   }
@@ -1525,8 +1601,11 @@ document.addEventListener("change",function(e){
     let st=load();if(!st){draw();return}
     busy=true;$("rbUpdate").disabled=true;$("rbStamp").textContent="更新中…";
     try{
-      raw=await market(st);
-      st=load();                      /* 抓價期間可能有操作 */
+      /* 抓價途中可能有操作(或另一個分頁有操作)。多了標的,這一批價格就不完整:
+         重抓,不能拿來推進,也不能說成「抓不到」 */
+      let asked;
+      do{asked=R.needed(st);raw=await market(st);st=load()}
+      while(st&&Object.keys(R.needed(st)).some(function(k){return !asked[k]}));
       if(st){
         const r=R.advance(st,raw);
         if(r.error)say(r.error,"block");
@@ -1536,6 +1615,8 @@ document.addEventListener("change",function(e){
     busy=false;$("rbUpdate").disabled=false;draw();
   }
   $("rbUpdate").onclick=run;
+  /* 另一個分頁動過機器人:重讀存檔重畫。不在這裡推進,否則兩邊會互相觸發 */
+  window.addEventListener("storage",function(e){if(e.key===KEY&&!busy)draw()});
 
   const field=function(s,v){
     const id="rbs_"+s.key;
@@ -1672,7 +1753,7 @@ document.addEventListener("change",function(e){
       b.disabled=true;b.textContent="確認價格中…";
       const tries=R.marketOf(id)==="us"?[id]:[id+".TW",id+".TWO"];
       let sym=null;
-      for(const t of tries){const q=await history(t);if(q&&Date.now()-Date.parse(q[q.length-1][0])<15*864e5){sym=t;break}}
+      for(const t of tries){const q=(await history(t)).h;if(q&&Date.now()-Date.parse(q[q.length-1][0])<15*864e5){sym=t;break}}
       if(!sym){b.disabled=false;b.textContent="確認價格並加入";toast("抓不到 "+id+" 的近期價格，沒有加入");return}
       const known=R.STARTER.filter(function(x){return x.id===id})[0];
       openSet="pool";change(function(s){return R.addPool(s,{id:id,name:known?known.name:"",sym:sym},todayTPE())});toast(id+" 已加入水池");
@@ -1680,26 +1761,33 @@ document.addEventListener("change",function(e){
   }
   try{draw();run()}catch(e){box.innerHTML="";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
 })();
-(async function(){
+async function start(){
+  start.day=todayTPE();
+  /* 有持股就直接月檢,由它一次抓齊,不先單獨抓訊號 */
+  if(LIVE().some(function(i){return (S.units[i.id]||0)>0})){await runCheck();return}
   try{
-    /* 與 fetchAll 一致:/fx 回應缺 last 欄位時降為 null,不要整段開機失敗 */
-    const hbP=fetchHb();
-    Q.sig=await j("/signal");
-    Q.fx=await j("/fx").then(function(d){return sanad(d&&d.last&&d.last[1])},function(){return null});
-    Q.hb=await hbP;
+    const got=await Promise.all([j("/signal"),
+      j("/fx").then(function(d){return sanad(d&&d.last&&d.last[1])},function(){return null}),fetchHb()]);
+    /* 等待期間使用者已經按了更新:以那一次為準,不拿這份蓋掉 */
+    if(marketLoadState!=="idle")return;
+    Q.sig=got[0];Q.fx=got[1];Q.hb=got[2];
     const sigErr=sigBad(Q.sig);
     /* 燈號由 render 依 sigBad 自行 fail closed,這裡只補上具體原因 */
     if(sigErr){render(false);setVerdict("市場訊號無效",sigErr,"bad");return}
-    if(LIVE().some(function(i){return (S.units[i.id]||0)>0})){
-      await runCheck();
-    }else{
-      render(false);
-      setVerdict("還沒有持股","到「設定」把券商庫存貼上來,或手動填入持有數,這頁就會告訴你這個月要不要動。");
-    }
+    render(false);
+    setVerdict("還沒有持股","到「設定」把券商庫存貼上來,或手動填入持有數,這頁就會告訴你這個月要不要動。");
   }catch(e){
+    if(marketLoadState!=="idle")return;
     const p=$("lampPill");p.className="pill risk";p.textContent="無法連線";
     marketLoadState="error";Q.sig=null;renderHealth();
-    setVerdict("連不上資料來源",String(e),"bad");
+    setVerdict("連不上資料來源","持倉資料沒有受影響。請確認網路後按「執行月度檢查」。（"+String(e)+"）","bad");
   }
-})();
+}
+start();
+/* 手機常把頁面留在背景好幾天。換日後回來等於重新開啟,不沿用舊報價與舊訂單 */
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden)return;
+  syncTabs();
+  if(start.day!==todayTPE()){marketLoadState="idle";start()}
+});
 </script></body></html>

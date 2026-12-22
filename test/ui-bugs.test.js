@@ -132,8 +132,8 @@ describe("舊訂單 · 持倉一改就作廢", () => {
   it("自動分配只列清單,按下套用之前不寫入持倉", async a => {
     let applied = 0;
     const inst = [{ id: "A", tgt: 0.5, src: "tw" }];
-    const c = page({ readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig: { risk_flag: false, asof: { spx: "2026-12-21" }, spx: { last: 7000, sma12m: 6500 }, vix: { last: 15 } }, px: { A: 10 }, fx: 32 }, S: { units: {}, cost: {} },
-      engCtx: () => ({ inst, units: {}, prices: { A: 10 }, fx: 32, cashTWD: 100000, cashUSD: 0 }), fetchAll: async () => {}, sigBad: EG.validateSignal, capNow: () => ({ v: 100000 }), totals: () => ({ V: 100000, cash: 100000 }), pxTWD: () => 10, go() {}, setVerdict() {}, applyPlan: async () => { applied++; } });
+    const c = page({ syncTabs() {}, readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig: { risk_flag: false, asof: { spx: "2026-12-21" }, spx: { last: 7000, sma12m: 6500 }, vix: { last: 15 } }, px: { A: 10 }, fx: 32 }, S: { units: {}, cost: {} },
+      engCtx: () => ({ inst, units: {}, prices: { A: 10 }, fx: 32, cashTWD: 100000, cashUSD: 0 }), fetchAll: async () => {}, sigBad: EG.validateSignal, capNow: () => ({ v: 100000 }), totals: () => ({ V: 100000, cash: 100000 }), marketLoadState: "ready", applyBtn: cut('const applyBtn="', '";').slice(16), pxTWD: () => 10, go() {}, setVerdict() {}, applyPlan: async () => { applied++; } });
     vm.runInContext(cut("const orderRow=", "function orderText(o){") + cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
     await c.$("btnAuto").onclick();
     a.strictEqual(applied, 0);
@@ -206,7 +206,7 @@ describe("複查 · 自動分配與輸入", () => {
   it("市場資料過期時,自動分配和月檢一樣要擋下", async a => {
     const inst = [{ id: "A", tgt: 0.5, src: "tw" }], sig = { risk_flag: false, asof: { spx: "2026-12-10" }, spx: { last: 7000, sma12m: 6500, below: false },
       vix: { last: 15, threshold: 32, above: false }, tripwire: { brent: 70, usdinr: 85, armed: false } };
-    const c = page({ readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig, px: { A: 10 }, fx: 32 }, S: { units: {}, cost: {} }, fetchAll: async () => {}, sigBad: EG.validateSignal,
+    const c = page({ syncTabs() {}, readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig, px: { A: 10 }, fx: 32 }, S: { units: {}, cost: {} }, fetchAll: async () => {}, sigBad: EG.validateSignal,
       engCtx: () => ({ inst, units: {}, prices: { A: 10 }, fx: 32, cashTWD: 1e6, cashUSD: 0 }), capNow: () => ({ v: 1000000 }), pxTWD: () => 10, go() {}, setVerdict() {} });
     vm.runInContext(cut("const orderRow=", "function orderText(o){") + cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
     await c.$("btnAuto").onclick();
@@ -337,11 +337,19 @@ describe("把關 · 真實持倉", () => {
     const o = c.normalize({ inst: [null, { id: "A", tgt: 0.5 }], log: "broken", prem: [], units: "x" });
     a.strictEqual(o.inst.length, 1); a.ok(Array.isArray(o.log)); a.strictEqual(Object.keys(o.prem).length + Object.keys(o.units).length, 0);
   });
+  it("別的分頁剛存檔、通知還沒到:按任何按鈕都先跟上,不拿舊表單蓋回去", a => {
+    [["async function runCheck(){", '$("btnCheck").onclick=runCheck'], ['$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'], ['$("btnAdd").onclick=async function(){', "const today="]].forEach(x => {
+      const s = cut(x[0], x[1]); a.ok(s.indexOf("syncTabs()") > 0 && s.indexOf("syncTabs()") < s.indexOf("readUI()"), x[0]);
+    });
+    const c = page({ syncTabs: () => true, S: { units: { A: 1 }, cost: {}, cashUSD: 0 }, Q: { fx: 32 }, save() { throw Error("不可寫入"); } });
+    vm.runInContext(cut("async function applyPlan(plan,tag){", "async function runCheck(){"), c);
+    return c.applyPlan({ units: { A: 9 }, cash: 1 }, "t").then(() => a.strictEqual(c.S.units.A, 1));
+  });
   it("寬表格只在自己的框裡捲動,不撐開整頁", a => { a.match(html, /\.stack>\*,\.sec-row>\*\{min-width:0\}/); a.match(html, /\.prevBox\{overflow-x:auto\}/); });
   it("旗標不是是非值就是無效訊號", a => a.match(EG.validateSignal(sig({ risk_flag: "false" })), /是非值/));
   it("自動分配算出負股數時不顯示訂單,也沒有套用按鈕", async a => {
     const inst = [{ id: "A", tgt: -0.3, src: "tw" }, { id: "B", tgt: 0.8, src: "tw" }], prices = { A: 10, B: 10 };
-    const c = page({ readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig: sig(), px: prices, fx: 32 }, S: { units: { A: 100 }, cost: {} },
+    const c = page({ syncTabs() {}, readUI() {}, INV: () => 0.5, LIVE: () => inst, INST: inst, Q: { sig: sig(), px: prices, fx: 32 }, S: { units: { A: 100 }, cost: {} },
       engCtx: () => ({ inst, units: { A: 100 }, prices, fx: 32, cashTWD: 99000, cashUSD: 0 }), fetchAll: async () => {}, sigBad: EG.validateSignal, capNow: () => ({ v: 100000 }),
       totals: () => ({ V: 100000, cash: 99000 }), pxTWD: () => 10, go() {}, setVerdict() {}, applyPlan() {} });
     vm.runInContext(cut("const orderRow=", "function orderText(o){") + cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
@@ -401,4 +409,51 @@ describe("把關 · 機器人", () => {
   });
   it("上櫃 ETF 在 .TW 找不到時,改查 .TWO", a => a.match(cut("async function market(st){", "async function run(){"), /\.TWO/));
   it("頁面出錯時仍然留著還原備份的入口", a => a.match(html.slice(html.indexOf("機器人頁發生錯誤") - 200, html.indexOf("機器人頁發生錯誤")), /data-restore/));
+});
+
+/* ── 最後把關第三輪:以使用者的角度走一遍(2026-12-23)── */
+describe("把關 · 使用者角度", () => {
+  it("選錯別的 JSON 檔不可以清空持倉;寫入前要確認", a => {
+    a.ok(EG.validateImport({ checkedAt: "x", riskFlag: false })); a.ok(EG.validateImport({ name: "x", icons: [] }));
+    a.strictEqual(EG.validateImport({ units: { A: 1 } }), null); a.strictEqual(EG.validateImport({ cashTWD: 5 }), null);
+    const imp = cut('$("impFile").onchange=function(){', '$("btnResetPeak").onclick');
+    a.ok(imp.lastIndexOf("confirm(") > 0 && imp.lastIndexOf("confirm(") < imp.indexOf('localStorage.setItem("etf2x"'), "寫入前要問");
+  });
+  it("一鍵套用前要確認;按取消就完全不動", async a => {
+    let asked = "";
+    const c = page({ syncTabs: () => false, confirm: t => { asked = t; return false; }, S: { units: { A: 1 }, cost: {}, cashUSD: 0 }, Q: { fx: 32 }, save() { throw Error("不可寫入"); } });
+    vm.runInContext(cut("async function applyPlan(plan,tag){", "async function runCheck(){"), c);
+    await c.applyPlan({ units: { A: 9 }, cash: 1 }, "t");
+    a.match(asked, /不會/); a.strictEqual(c.S.units.A, 1);
+    a.match(html, /本工具不會代為下單/);
+  });
+  it("只有現金也要直接月檢", a => a.match(cut("async function start(){", "try{"), /cashTWD>0/));
+  it("斷線時加碼試算與自動分配講白話", a => {
+    a.match(cut('$("btnAdd").onclick=async function(){', "const today="), /連不上資料來源/);
+    a.match(cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), /連不上資料來源/);
+  });
+  it("認得代碼但讀不出股數:不說成找不到代碼", async a => {
+    const inst = [{ id: "A0", tgt: 0.5, src: "tw" }], c = page({ handleImage: {}, LIVE: () => inst, INST: inst, PARSED: null, PZERO: null, Q: { px: { A0: 50 }, fx: 32 }, EG: Object.assign({}, EG, { parseBrokerPaste: () => ({ rows: [{ id: "A0", units: null }], unknown: [] }) }) });
+    vm.runInContext(cut("async function parsePaste(){", "/* ── 截圖 → 文字"), c);
+    c.$("pasteBox").value = "A0 2,000"; await c.parsePaste();
+    a.match(c.$("pasteOut").innerHTML, /讀不出股數/);
+  });
+  it("套用庫存後直接看到結果", a => a.match(cut("async function applyParsed(){", '$("btnExport").onclick'), /await runCheck\(\);\s*go\("today"\)/));
+  const base = x => Object.assign(R.create({ capital: 1000000, cfg: R.defaults(), on: "2026-11-02", pool: [{ id: "0050", name: "" }] }), { last: "2026-12-02", picks: ["0050"] }, x);
+  const tr = (side, why) => ({ n: 0, d: "2026-12-02", dec: "2026-12-01", id: "0050", side, q: 1, px: 1, fill: 1, gross: 1, fee: 0, tax: 0, cash: 1, why });
+  it("月初只賣不買:不說買進入選的", a => {
+    const b = R.brief(base({ risk: true, trades: [tr("sell", "每月汰弱留強:不在本月名單內,賣出")] }));
+    a.ok(!/買進入選/.test(b.why), b.why); a.match(b.why, /沒有買進/);
+  });
+  it("沒交易又在防守期:不猜啟用時的狀態", a => a.ok(!/啟用時/.test(R.brief(base({ risk: true })).why)));
+  it("有標的被暫停:結論卡要講,確認過就不再要求", a => {
+    const x = { units: { "0050": 1 }, last_px: { "0050": 1 }, susp: { "0050": { d: "2026-12-01", jump: true, why: "單日 -45%" } } };
+    a.match(R.brief(base(x)).next, /0050.*暫停/); a.strictEqual(R.allocation(base(x)).rows[0].acked, false);
+    const ok = R.ackJump(base(x), "0050", "2026-12-01", "2026-12-02");
+    a.ok(!/確認/.test(R.brief(ok).next)); a.strictEqual(R.allocation(ok).rows[0].acked, true);
+  });
+  it("移出水池但還沒賣:配置列標明", a => {
+    const s = R.removePool(base({ units: { "0050": 1 }, last_px: { "0050": 1 } }), "0050", "2026-12-02");
+    a.strictEqual(R.allocation(s).rows[0].out, true); a.match(R.brief(s).next, /移出水池/);
+  });
 });

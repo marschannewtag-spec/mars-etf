@@ -370,6 +370,9 @@
   function validateImport(o) {
     if (!o || typeof o !== "object" || Array.isArray(o)) return "最外層必須是一個物件";
     if (o.kind === "etf2x.robot") return "這是機器人的備份,請到「機器人」頁匯入。真實持倉沒有變動";
+    /* 別的 JSON 檔每一項都「沒有寫錯」,會整份通過然後把持倉清空。空物件例外:等同全新啟動 */
+    var known = ["units", "inst", "cost", "prem", "log", "peak", "tierTc", "cashTWD", "cashUSD", "cap", "worker"];
+    if (Object.keys(o).length && !known.some(function (x) { return x in o; })) return "這不是 2x 配置台的備份檔。真實持倉沒有變動";
     if (o.units != null) {
       if (typeof o.units !== "object" || Array.isArray(o.units)) return "units 必須是物件";
       for (var k in o.units) {
@@ -499,7 +502,7 @@
     var stale = staleDays(signal, today);
     if (stale > P.STALE) {
       out.push(Number.isFinite(stale)
-        ? "市場資料過期 " + stale + " 天(asof " + signal.asof.spx + ")"
+        ? "市場資料過期 " + stale + " 天(最新只到 " + signal.asof.spx + ")"
         : "市場資料沒有日期,無法判斷是否過期");
     }
     if (!isPos(ctx.fx)) out.push("匯率無效");

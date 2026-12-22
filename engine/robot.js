@@ -804,11 +804,12 @@
       g[t.side]++; g.list.push(t);
     }
     /* 一天可能有好幾種原因:先講影響最大的那一種 */
-    out.forEach(function (x) {
-      var ks = x.list.map(function (t) { return kindOf(t.why); });
-      x.kind = KINDS.map(function (k) { return k[0]; }).filter(function (k) { return ks.indexOf(k) >= 0; })[0];
-    });
+    out.forEach(function (x) { x.kind = topKind(x.list); });
     return out;
+  }
+  function topKind(list) {
+    var ks = list.map(function (t) { return kindOf(t.why); });
+    return KINDS.map(function (k) { return k[0]; }).filter(function (k) { return ks.indexOf(k) >= 0; })[0];
   }
 
   var SAY = {
@@ -827,6 +828,21 @@
     return [g.sell ? "賣出 " + g.sell + " 檔" : "", g.buy ? "買進 " + g.buy + " 檔" : ""].filter(Boolean).join("、");
   }
 
+  /** 這一批為什麼買賣。後半句依情況:trim 要接上減碼的結果 */
+  function sayWhy(k, list, tail) {
+    var cut = list.filter(function (t) { return kindOf(t.why) === "trim"; })[0];
+    if (k === "trim") return cut.why.split(",減碼")[0] + tail;
+    if (k === "month" && !list.some(function (t) { return t.side === "buy"; })) {
+      return "每月第一個交易日重新排名：賣掉落選的，這次沒有買進。" + (cut ? "另外減碼，讓現金回到安全水位。" : "");
+    }
+    return SAY[k][1];
+  }
+  /** 這次暫停,本人是不是已經按過確認(下一個交易日才會真的恢復) */
+  function ackedNow(st, id) {
+    return !!st.susp[id] && st.acks.some(function (a) { return a.id === id && a.date === st.susp[id].d; });
+  }
+  function leaving(st, id) { return !!st.units[id] && !activePool(st).some(function (p) { return p.id === id; }); }
+
   /** 一句話:機器人最近做了什麼、為什麼、接下來等什麼。固定規則產生,不接任何 AI 服務 */
   function brief(st) {
     if (st.halt) return { tone: "bad", title: "已停止", why: md(st.halt.d) + " " + st.halt.why + "。", next: "請重置後重新開始。" };
@@ -836,19 +852,21 @@
     if (p) {
       var c = { buy: 0, sell: 0 };
       p.orders.forEach(function (o) { c[o.side]++; });
-      var k = kindOf(p.orders[0].why);
       title = md(p.d) + " 收盤後決定：" + countText(c);
-      why = k === "trim" ? p.orders[0].why.split(",減碼")[0] + "，所以減碼防守。" : SAY[k][1];
+      why = sayWhy(topKind(p.orders), p.orders, "，所以減碼防守。");
     } else if (g) {
       title = md(g.d) + " " + SAY[g.kind][0] + "：" + countText(g);
-      why = g.kind === "trim" ? g.list.filter(function (t) { return kindOf(t.why) === "trim"; })[0].why.split(",減碼")[0] + "，所以賣掉一部分，讓現金回到安全水位。" : SAY[g.kind][1];
+      why = sayWhy(g.kind, g.list, "，所以賣掉一部分，讓現金回到安全水位。");
     } else {
       title = "還沒有買進任何標的";
-      why = risk ? "啟用時就在防守期，只能減碼不能買進。" : "目前沒有標的的強勢分數高於門檻，所以全部留現金。";
+      why = risk ? "目前在防守期，只能減碼不能買進。" : "目前沒有標的的強勢分數高於門檻，所以全部留現金。";
     }
+    var held = Object.keys(st.units), stop = held.filter(function (h) { return st.susp[h] && !ackedNow(st, h); });
+    var out = held.filter(function (h) { return leaving(st, h) && !st.susp[h]; });
     return { tone: risk ? "warn" : "", title: title, why: why.replace(/,/g, "、"),
-      next: p ? "下一個交易日用收盤價成交。" : risk ? "防守中：不加碼，等風險條件解除再補回。"
-        : "沒有待執行的交易。下次換股預計 " + nextRebalance(st) + "。" };
+      next: (stop.length ? stop.join("、") + " 的價格異常，已暫停交易，請到下面的「配置」確認。" : "")
+        + (out.length ? out.join("、") + " 已移出水池，下一個交易日賣出。" : "") + (p ? "下一個交易日用收盤價成交。" : risk ? "防守中：不加碼，等風險條件解除再補回。"
+        : (out.length ? "" : "沒有待執行的交易。") + "下次換股預計 " + nextRebalance(st) + "。") };
   }
 
   /** 每一檔的目前比重與目標比重,含入選但還沒買的;最後一列是現金 */
@@ -859,7 +877,7 @@
       var q = st.units[id] || 0, v = Math.round(q * (st.last_px[id] || 0)), tg = t[id] || 0, w = eq > 0 ? v / eq : 0;
       sum += tg;
       return { id: id, name: names[id] || "", q: q, px: st.last_px[id] || null, v: v, w: w, t: tg,
-        off: tg ? EG.offBand(w, tg, { DRIFT: cfg.drift }) : w > 0 && w >= cfg.minTrade, susp: st.susp[id] || null };
+        off: tg ? EG.offBand(w, tg, { DRIFT: cfg.drift }) : w > 0 && w >= cfg.minTrade, susp: st.susp[id] || null, acked: ackedNow(st, id), out: leaving(st, id) };
     }).sort(function (a, b) { return b.w - a.w || b.t - a.t || (a.id < b.id ? -1 : 1); });
     return { rows: rows, risk: !!st.risk, cash: { v: st.cash, w: eq > 0 ? st.cash / eq : 0, t: st.risk ? Math.max(cfg.riskCash, 1 - sum) : 1 - sum } };
   }

@@ -892,7 +892,7 @@
     create: create, reset: reset, addPool: addPool, removePool: removePool, changeCfg: changeCfg, ackJump: ackJump,
     activePool: activePool, currentCfg: currentCfg, summary: summary, lastEquity: lastEquity, needed: needed,
     advance: advance, preview: preview, poolStatus: poolStatus, nextRebalance: nextRebalance,
-    brief: brief, allocation: allocation, stats: stats, tradeDays: tradeDays, kindOf: kindOf, kindText: kindText, countText: countText,
+    brief: brief, allocation: allocation, stats: stats, tradeDays: tradeDays, kindText: kindText, countText: countText,
     marketAt: marketAt, monthSma: monthSma, clean: clean, audit: audit, validateState: validateState, backup: backup, readBackup: readBackup
   };
 });

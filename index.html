@@ -365,7 +365,7 @@ body.private .privacy-verdict{display:block}
 .verdictCard:has(.verdict.bad),#rbHead.verdictCard.warn,#rbHead.verdictCard.bad{border-top-color:var(--negative)}
 .card h2.sub{margin:0;font-size:var(--fs-body);font-weight:600;color:var(--text)}
 .card.act-card{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between}
-.hrow,.hsub,.hcost,.hfoot{flex-wrap:wrap}
+.hsub,.hcost,.hfoot{flex-wrap:wrap}
 .hname,.stamp,.note{overflow-wrap:anywhere}
 /* ── 模擬機器人 ─────────────────────────────────────────────── */
 .simtag{border:1px solid var(--warning);color:var(--pill-warn-ink);background:var(--pill-warn-bg)}
@@ -795,9 +795,10 @@ function syncTabs(){
   let o;try{o=JSON.parse(t)}catch(e){return}
   if(!o||typeof o!=="object"||Array.isArray(o))return;
   savedText=t;normalize(o);
-  /* 紀錄、最高點與分層是對方月檢時自動寫的,安靜跟上就好,不動畫面上的訂單與表單 */
+  /* 紀錄與創新高是對方月檢時自動寫的,安靜跟上就好,不動畫面上的訂單與表單。
+     最高點變低(重設過)或分層變了,舊訂單的現金目標已經失效,走下面撤單那條路 */
   const core=function(x){return JSON.stringify(Object.keys(x).sort().filter(function(k){return ["log","peak","tierTc"].indexOf(k)<0}).map(function(k){return [k,x[k]]}))};
-  if(core(o)===core(S)){S.log=o.log;S.peak=o.peak;S.tierTc=o.tierTc;renderLog();return}
+  if(core(o)===core(S)&&o.tierTc===S.tierTc&&o.peak>=S.peak){const up=o.peak>S.peak;S.log=o.log;S.peak=o.peak;renderLog();if(up)render(false);return}
   INST.splice.apply(INST,[0,INST.length].concat(o.inst));
   Object.keys(S).forEach(function(k){delete S[k]});
   Object.assign(S,o,{inst:INST});
@@ -1146,9 +1147,9 @@ function orderText(o){
    但抬頭這句是呈現層自己組的,可以寫成看得懂的樣子。 */
 function planHead(plan){
   if(plan.kind==="trim")
-    return "把現金拉回 "+(plan.targetCash*100)+"%,這次最多賣掉手上持股的 "+(plan.capFraction*100)+"%。";
-  return "把每一檔拉回目標比例,現金留 "+(plan.targetCash*100)+"%。"
-    +(plan.tieredBuy?"目前離最高點 "+(plan.dd*100).toFixed(0)+"%,分批加碼作用中。":"");
+    return "把現金拉回 "+(plan.targetCash*100)+"%，這次最多賣掉手上持股的 "+(plan.capFraction*100)+"%。";
+  return "把每一檔拉回目標比例，現金留 "+(plan.targetCash*100)+"%。"
+    +(plan.tieredBuy?"目前離最高點 "+(plan.dd*100).toFixed(0)+"%，分批加碼作用中。":"");
 }
 /* 為什麼要動。判斷全在 EG.planReasons,這裡只組句子 */
 function planWhy(plan,ctx,st){
@@ -2016,7 +2017,7 @@ document.addEventListener("change",function(e){
   }
   function drawPool(st){
     const live=R.activePool(st),rank={},cfg=R.currentCfg(st);let order=live;
-    if(raw)try{const q=R.poolStatus(st,raw);q.forEach(function(x){rank[x.id]=x});order=q}catch(e){ }
+    if(raw)try{const q=R.poolStatus(st,raw);q.forEach(function(x){rank[x.id]=x});if(q.length)order=q}catch(e){ }
     $("rbPoolT").textContent="ETF 水池（"+live.length+" 檔）";
     const state=function(x){return x.s!=null?pct(x.s):x.why==="wait"?"資料累積中 "+x.have+"/"+x.need:x.why==="jump"?"價格異常，暫不買":x.why==="missing"?"缺當日收盤價":"更新後顯示"};
     const tag=function(id){return st.units[id]?"持有中":(st.picks||[]).indexOf(id)>=0?"本月入選":""};

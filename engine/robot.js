@@ -466,6 +466,9 @@
     }
     var i = st.last ? idx(cal, st.last) + 1 : idx(cal, st.startOn);
     if (i < 0) i = 0;
+    /* 週末或假日啟用:從之後第一個交易日開始。用前一個交易日決定的話,
+       美股會用「啟用前就已經公開」的收盤價成交,現實中買不到那個價格 */
+    else if (!st.last && cal[i][0] < st.startOn) i++;
 
     /* 分割或歷史回溯:入帳過的收盤價被整段改寫。補算前先換算一次 */
     var was = clone(st.units);
@@ -792,7 +795,7 @@
   function brief(st) {
     if (st.halt) return { tone: "bad", title: "已停止", why: md(st.halt.d) + " " + st.halt.why + "。", next: "請重置後重新開始。" };
     if (!st.last) return { tone: "", title: "已啟用，等待第一個交易日",
-      why: "啟用日是 " + st.startOn + "。要等下一個交易日出現，才能確定啟用日的收盤價。", next: "確定後自動選股建倉，不需要你操作。" };
+      why: "啟用日是 " + st.startOn + "。要等隔一個交易日出現，才能確定當天的收盤價；假日啟用就從下一個交易日算起。", next: "確定後自動選股建倉，不需要你操作。" };
     var g = tradeDays(st)[0], p = st.pend, risk = st.risk, title, why;
     if (p) {
       var c = { buy: 0, sell: 0 };
@@ -856,7 +859,7 @@
     if (["units", "bench", "trip", "susp", "last_px", "refs"].some(function (k) { return !s[k] || typeof s[k] !== "object" || Array.isArray(s[k]); })
       || typeof s.startOn !== "string" || !Number.isFinite(s.peak) || !Number.isFinite(s.mdd)
       || Object.keys(s.units).some(function (k) { return !isPos(s.last_px[k]); })
-      || (s.pend && !Array.isArray(s.pend.orders))) return "欄位缺漏";
+      || (s.pend && (typeof s.pend.d !== "string" || !Array.isArray(s.pend.orders) || !s.pend.orders.length))) return "欄位缺漏";
     if (validateCfg(currentCfg(s))) return "設定無效";
     return s.halt ? null : audit(s);
   }

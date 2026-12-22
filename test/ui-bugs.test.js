@@ -187,6 +187,10 @@ describe("複查 · 多分頁與換日", () => {
     const r = two({ units: { A: 1 }, inst: [{ id: "A" }], log: ["x"] });
     a.strictEqual(r.gone, 0); a.strictEqual(r.forms, 0); a.strictEqual(r.c.S.log[0], "x", "紀錄要跟上,否則下次存檔會洗掉它");
   });
+  it("另一個分頁重設了最高點或分層變了:舊訂單的現金目標已經失效,要撤掉", a => {
+    a.strictEqual(two({ units: { A: 1 }, inst: [{ id: "A" }], peak: 0, tierTc: 0.05 }).gone, 1);
+    a.strictEqual(two({ units: { A: 1 }, inst: [{ id: "A" }], peak: -1 }).gone, 1, "最高點變低就是重設過");
+  });
   it("換日回來:先撤掉昨天的報價與訂單,再重新開始", a => {
     let started = 0, gone = 0, h;
     const c = page({ Q: { px: { A: 1 } }, marketLoadState: "ready", syncTabs() {}, dropPlan() { gone++; }, fetchAll: {}, start() { started++; },
@@ -267,5 +271,34 @@ describe("複查 · 機器人", () => {
     let s = run(make(on, []), 156, false); s = run(s, 160, true);
     const b = s.days[s.days.length - 1].b;
     a.ok(b > 900000 && b < 1100000, "對照線 " + b);
+  });
+  it("對照線第二天的報價是錯的、之後更正:不拿錯的價格起算", a => {
+    const on = "2026-06-01", next = day(on, 1);
+    const run = (s, n, bad) => { const m = base(n, {}); m.px["00631L"] = cal(n, (i, d) => bad && d >= next ? 4 : 20); return R.advance(s, m).state; };
+    const s = run(run(make(on, []), 156, true), 160, false);
+    const b = s.days[s.days.length - 1].b;
+    a.ok(b > 900000 && b < 1100000, "對照線 " + b);
+  });
+});
+
+describe("複審 · 機器人", () => {
+  const Z = require("./data/robot-prices.json").series, px = {};
+  for (const k in Z) { const id = k.replace(".TW", ""); if (R.codeOk(id)) px[id] = Z[k]; }
+  const raw = { px, spx: Z["^GSPC"], vix: Z["^VIX"], brent: Z["BZ=F"], inr: Z["USDINR=X"], fx: Z["TWD=X"] };
+  const run = on => R.advance(R.create({ capital: 1000000, cfg: R.defaults(), on, pool: Object.keys(px).map(id => ({ id, name: "" })) }), raw).state;
+
+  it("週末啟用:從下一個交易日開始,不用啟用前就公開的收盤價成交", a => {
+    const s = run("2026-06-07"), mon = run("2026-06-08");            // 週日與隔天週一
+    a.strictEqual(s.days[0].d, "2026-06-08");
+    a.deepStrictEqual(s.trades, mon.trades, "週日啟用等於週一啟用");
+  });
+  it("平日啟用不變:從當天開始", a => a.strictEqual(run("2026-06-04").days[0].d, "2026-06-04"));
+  it("存檔的待執行清單是空的,要當成損壞", a => {
+    const s = run("2026-06-04"); s.pend = { d: "2026-06-04", orders: [] };
+    a.ok(R.validateState(s));
+  });
+  it("第一次抓價就失敗:水池列表仍然要看得到", a => {
+    a.match(html, /if\(q\.length\)order=q/);
+    a.strictEqual(R.poolStatus(R.create({ capital: 1000000, cfg: R.defaults(), on: "2026-06-04", pool: [{ id: "0050", name: "" }] }), { px: {} }).length, 0);
   });
 });

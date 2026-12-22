@@ -299,6 +299,8 @@
   function validateSignal(s) {
     if (!s || typeof s !== "object" || Array.isArray(s)) return "Worker /signal 回應格式錯誤";
     if (s.risk_flag == null) return "回應缺少風險旗標 risk_flag";
+    /* 字串 "false" 會被當成 true、0 會被當成 false:不猜,只收是非值 */
+    if (typeof s.risk_flag !== "boolean") return "風險旗標 risk_flag 不是是非值";
     if (!s.spx || !numOk(s.spx.last) || !numOk(s.spx.sma12m) || +s.spx.sma12m <= 0) return "SPX 資料缺漏或無效";
     if (!s.vix || !numOk(s.vix.last)) return "VIX 資料缺漏或無效";
     if (!s.asof || !s.asof.spx) return "回應缺少資料日期 asof.spx";
@@ -367,6 +369,10 @@
    */
   function validateImport(o) {
     if (!o || typeof o !== "object" || Array.isArray(o)) return "最外層必須是一個物件";
+    if (o.kind === "etf2x.robot") return "這是機器人的備份,請到「機器人」頁匯入。真實持倉沒有變動";
+    /* 別的 JSON 檔每一項都「沒有寫錯」,會整份通過然後把持倉清空。空物件例外:等同全新啟動 */
+    var known = ["units", "inst", "cost", "prem", "log", "peak", "tierTc", "cashTWD", "cashUSD", "cap", "worker"];
+    if (Object.keys(o).length && !known.some(function (x) { return x in o; })) return "這不是 2x 配置台的備份檔。真實持倉沒有變動";
     if (o.units != null) {
       if (typeof o.units !== "object" || Array.isArray(o.units)) return "units 必須是物件";
       for (var k in o.units) {
@@ -375,6 +381,22 @@
         }
       }
     }
+    if (o.inst != null) {
+      if (!Array.isArray(o.inst)) return "inst 必須是陣列";
+      for (var n0 = 0; n0 < o.inst.length; n0++) {
+        var it = o.inst[n0];
+        if (!it || typeof it !== "object" || Array.isArray(it) || (it.id != null && typeof it.id !== "string")) return "標的清單第 " + (n0 + 1) + " 列格式錯誤";
+        /* 負權重會算出負股數的訂單 */
+        if (it.tgt != null && !(Number.isFinite(it.tgt) && it.tgt >= 0)) return "目標權重必須是非負數:" + it.id + " = " + it.tgt;
+        if (it.src != null && it.src !== "tw" && it.src !== "us") return "標的來源必須是 tw 或 us:" + it.id + " = " + it.src;
+      }
+    }
+    if (o.log != null && !(Array.isArray(o.log) && o.log.every(function (x) { return typeof x === "string"; }))) return "log 必須是文字陣列";
+    if (o.prem != null) {
+      if (typeof o.prem !== "object" || Array.isArray(o.prem)) return "prem 必須是物件";
+      for (var pk in o.prem) if (o.prem[pk] !== null && !Number.isFinite(o.prem[pk])) return "溢價必須是數字或 null:" + pk + " = " + o.prem[pk];
+    }
+    if (o.worker != null && o.worker !== "" && !(typeof o.worker === "string" && /^https?:\/\//.test(o.worker))) return "worker 必須是 http(s) 網址";
     if (o.cost != null) {
       if (typeof o.cost !== "object" || Array.isArray(o.cost)) return "cost 必須是物件";
       for (var ck in o.cost) {
@@ -398,6 +420,25 @@
       }
     }
     return null;
+  }
+
+  /**
+   * 帶日期的報價 [日期, 價格] → 價格;太舊、沒有日期或不是正數都回 null(當成缺價)。
+   * /tw 的 month_daily 用民國日期(115/12/22),其他端點用西元。
+   */
+  function freshPrice(row, today, P) {
+    P = P || PARAMS;
+    if (!Array.isArray(row) || !isPos(+row[1])) return null;
+    var roc = /^(\d{2,3})\/(\d\d)\/(\d\d)$/.exec(row[0]);
+    var d = roc ? (+roc[1] + 1911) + "-" + roc[2] + "-" + roc[3] : row[0];
+    return staleDays({ asof: { spx: d } }, today) <= P.STALE ? +row[1] : null;
+  }
+
+  /** 燈號能不能信:旗標與原始指標矛盾,或資料過期。可信回空字串(無效的訊號由 validateSignal 說) */
+  function signalDoubt(s, today, P) {
+    P = P || PARAMS;
+    if (riskAgrees(s, P) === false) return "風險燈號與指標不一致";
+    return staleDays(s, today) > P.STALE ? "市場資料過期" : "";
   }
 
   /** 市場資料延遲天數。today 為 YYYY-MM-DD 字串 */
@@ -449,6 +490,10 @@
     var out = [], list = live(ctx.inst);
     var sigErr = validateSignal(signal);
     if (sigErr) out.push("市場訊號無效:" + sigErr);
+    /* 旗標說正常、指標卻說風險(或相反):一定有一邊錯,釐清前不給建議 */
+    if (riskAgrees(signal, P) === false) {
+      out.push("風險旗標與原始指標不一致:來源說" + (signal.risk_flag ? "風險期" : "正常期") + ",S&P 500 與 VIX 算出來卻相反");
+    }
     if (!list.length) out.push("尚未設定任何標的(請至設定頁填入代碼)");
     var missing = list.filter(function (i) {
       return !isPos(ctx.prices ? ctx.prices[i.id] : null);
@@ -457,7 +502,7 @@
     var stale = staleDays(signal, today);
     if (stale > P.STALE) {
       out.push(Number.isFinite(stale)
-        ? "市場資料過期 " + stale + " 天(asof " + signal.asof.spx + ")"
+        ? "市場資料過期 " + stale + " 天(最新只到 " + signal.asof.spx + ")"
         : "市場資料沒有日期,無法判斷是否過期");
     }
     if (!isPos(ctx.fx)) out.push("匯率無效");
@@ -602,6 +647,30 @@
       kind: "rebalance", orders: orders, units: units, cash: V - after,
       targetCash: tc, tieredBuy: dd <= P.T30, dd: dd
     };
+  }
+
+  /** 現在該有的現金水位:風險期是防禦水位,平常是分層目標 */
+  function cashTarget(st, P) { P = P || PARAMS; return st.risk ? P.DEF : st.tc; }
+
+  /**
+   * 為什麼這個月要動:列出超出容忍帶的項目,偏離最多的排前面。
+   * 和 makePlan 用同一條 offBand,不另寫判斷;只給畫面說明用,不影響訂單。
+   * @returns {off:[{id, w, t}], cash:{w, t}, market:{trend, vix}}  比重是佔總值的比例;
+   *          market 是風險旗標亮起的原因,用收到的原始指標判斷,和 derivedRisk 同一條件
+   */
+  function planReasons(ctx, st, signal, P) {
+    P = P || PARAMS;
+    var s = signal && !validateSignal(signal) ? signal : null;
+    var off = [];
+    live(ctx.inst).forEach(function (i) {
+      var v = valueTWD(i, ctx.units || {}, ctx.prices, ctx.fx);
+      if (v == null || !(st.V > 0)) return;
+      var w = v / st.V, t = targetWeight(i, st.tc, ctx.inst);
+      if (offBand(w, t, P)) off.push({ id: i.id, w: w, t: t });
+    });
+    off.sort(function (a, b) { return Math.abs(b.w - b.t) - Math.abs(a.w - a.t); });
+    return { off: off, cash: { w: st.cf, t: cashTarget(st, P) },
+      market: { trend: !!s && +s.spx.last < +s.spx.sma12m, vix: !!s && +s.vix.last > P.VIX_THRESHOLD } };
   }
 
   /**
@@ -1069,9 +1138,9 @@
     allocateCash: allocateCash, parseBrokerPaste: parseBrokerPaste,
     tierTarget: tierTarget, advanceTier: advanceTier, computeState: computeState,
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
-    validateImport: validateImport, staleDays: staleDays, diffHoldings: diffHoldings,
+    validateImport: validateImport, staleDays: staleDays, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
-    makePlan: makePlan, checkInvariants: checkInvariants
+    makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

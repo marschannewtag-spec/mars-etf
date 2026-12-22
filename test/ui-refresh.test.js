@@ -11,7 +11,7 @@ describe('月檢 · 更新失敗撤除舊訂單',()=>{
     const $=id=>nodes[id]||(nodes[id]={textContent:'',innerHTML:'',disabled:false,replaceChildren(){this.innerHTML=''}});
     $('sugBox').innerHTML='<button>舊訂單套用</button>';
     let reject,rendered=false,verdict='';
-    const context={$,Q:{sig:{risk_flag:false}},marketLoadState:'ready',readUI(){},log(){},fetchAll:()=>new Promise((_,no)=>{reject=no}),
+    const context={$,Q:{sig:{risk_flag:false}},marketLoadState:'ready',readUI(){},syncTabs(){},log(){},fetchAll:()=>new Promise((_,no)=>{reject=no}),
       render(){rendered=true},setVerdict(title){verdict=title},toast(){}};
     vm.createContext(context);vm.runInContext(html.slice(start,end),context);
     const healthStart=html.indexOf('function renderHealth(){');
@@ -52,7 +52,7 @@ describe('月檢 · 更新失敗撤除舊訂單',()=>{
   it('資料取得後的處理例外不能誤稱網路失敗',async a=>{
     const nodes={};const $=id=>nodes[id]||(nodes[id]={replaceChildren(){},textContent:''});
     let message='';
-    const context={$,Q:{},marketLoadState:'ready',readUI(){},renderHealth(){},log(){},toast(){},
+    const context={$,Q:{},marketLoadState:'ready',readUI(){},syncTabs(){},renderHealth(){},log(){},toast(){},
       fetchAll:async()=>{},todayTPE:()=>'',engCtx:()=>({}),EG:{gateReasons:()=>[]},
       render:()=>({V:1}),makePlan(){throw Error('synthetic calculation failure')},
       setVerdict(title,sub){message=sub}};
@@ -71,7 +71,7 @@ describe('共用抓價 · 所有入口失敗撤除舊資料',()=>{
     const context={$,Q:{},marketLoadState:'idle',LIVE:()=>[],sanad:x=>x,
       j:async p=>p==='/signal'?{fresh:true}:{last:['2026-12-01',33]},fetchHb:async()=>null,
       render(){throw Error('synthetic presentation failure')},renderHealth(){},setVerdict(){},
-      readUI(){},log(){},toast(){}};
+      readUI(){},syncTabs(){},log(){},toast(){}};
     vm.createContext(context);
     const from=html.indexOf('async function fetchAll(){');
     const to=html.indexOf('/* 以下皆為共用引擎',from);
@@ -89,7 +89,7 @@ describe('共用抓價 · 所有入口失敗撤除舊資料',()=>{
     const nodes={};const $=id=>nodes[id]||(nodes[id]={innerHTML:'old order',textContent:'',replaceChildren(){this.innerHTML=''}});
     let fail=true;
     const context={$,Q:{sig:{old:true},px:{TEST:50},fx:32,hb:{}},marketLoadState:'ready',
-      LIVE:()=>[{id:'TEST'}],sanad:x=>x,fetchHb:async()=>null,fetchPx:async()=>60,
+      EG:require('../engine/engine.js'),todayTPE:()=>'2026-12-02',LIVE:()=>[{id:'TEST'}],sanad:x=>x,fetchHb:async()=>null,fetchPx:async()=>60,
       j:async p=>{if(p==='/signal'){if(fail)throw Error('synthetic offline');return {fresh:true}}return {last:['2026-12-01',33]}},
       render(){},renderHealth(){},setVerdict(){}};
     vm.createContext(context);vm.runInContext(html.slice(from,to),context);

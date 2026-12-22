@@ -223,7 +223,8 @@
   }
 
   /* ── 市場資料 ───────────────────────────────────────────────────
-     raw = { px:{代碼:[[日期,收盤],…]}, spx, vix, brent, inr, fx(美元兌台幣) }
+     raw = { px:{代碼:[[日期,收盤],…]}, spx, vix, brent, inr, fx(美元兌台幣),
+             gone:{代碼:1}  來源有回應、但說沒有這個代碼(和連線失敗不同) }
      prepare 之後 px 一律是「台股交易日 → 台幣價」,後面的程式不必分市場 */
 
   /** 整理一條序列:去掉無效值、排序、同日取最後一筆 */
@@ -265,17 +266,33 @@
     });
     return out;
   }
+  /** 台幣匯率單日變動超過兩成一定是資料錯誤:丟掉那一筆,沿用前一筆;連續丟到過期就變成缺價 */
+  var FX_JUMP = 1.2;
+  function cleanFx(h) {
+    var ok = function (a, b) { return factor(b[1] / a[1] - 1) <= FX_JUMP; };
+    var i = 0, out = [];
+    while (i < h.length - 1 && !ok(h[i], h[i + 1])) i++;
+    for (; i < h.length; i++) if (!out.length || ok(out[out.length - 1], h[i])) out.push(h[i]);
+    return out;
+  }
   /** 漲跌換成倍率,漲跌兩邊對稱:-50% 與 +100% 都是 2 倍 */
   function factor(r) { return r >= 0 ? 1 + r : 1 / (1 + r); }
+
+  /** 已移出、手上也沒有,而且來源明說沒有這個代碼(raw.gone):不讓它永遠卡住整個模擬 */
+  function dropped(st, k, raw) {
+    return k !== BENCH && !!(raw && raw.gone && raw.gone[k]) && !st.units[k]
+      && !activePool(st).some(function (p) { return p.id === k; });
+  }
 
   /** 整理成模擬用的市場資料。lack = 缺了哪些 */
   function prepare(st, raw) {
     var need = needed(st), lack = [], m = { px: {}, lack: lack }, k, us = false;
     ["spx", "vix", "brent", "inr", "fx"].forEach(function (n) { m[n] = clean(raw && raw[n]); });
+    m.fx = cleanFx(m.fx);
     for (k in need) {
       m.px[k] = clean(raw && raw.px && raw.px[k]);
       /* 空陣列 = 確實還沒有歷史(剛上市);沒有這個鍵 = 這次沒抓到 */
-      if (!(raw && raw.px && Array.isArray(raw.px[k])) || (k === BENCH && !m.px[k].length)) lack.push(k);
+      if (Array.isArray(raw && raw.px && raw.px[k]) ? k === BENCH && !m.px[k].length : !dropped(st, k, raw)) lack.push(k);
     }
     for (k in need) if (marketOf(k) === "us") { us = true; m.px[k] = toTWD(m.px[k], m.fx, m.px[BENCH]); }
     if (!(raw && Array.isArray(raw.brent))) lack.push("布蘭特原油");
@@ -444,7 +461,14 @@
     var mkt = prepare(st, raw), lack = mkt.lack;
     /* 少抓一條就硬跑,會把「這次連線失敗」永久記成「那天缺價」,
        和每天打開的結果就不一樣了。整批不動,下次再試。 */
-    if (lack.length) return { state: st0, ran: [], error: "這次抓不到:" + lack.join("、") + "。沒有推進任何一天,稍後再試" };
+    if (lack.length) {
+      var gone = lack.filter(function (k) { return raw && raw.gone && raw.gone[k] && k !== BENCH; });
+      var stuck = gone.filter(function (k) { return st.units[k]; });
+      return { state: st0, ran: [], lack: lack, gone: gone, error: stuck.length
+        ? "資料來源找不到 " + stuck.join("、") + ",而機器人還持有它。沒有價格就無法估值或賣出,所以停在上一個交易日,紀錄不受影響。若確定已經下市,請重置後重新開始"
+        : gone.length ? "資料來源找不到 " + gone.join("、") + ",可能下市或改了代碼。沒有推進任何一天,紀錄不受影響。若之後仍然找不到,把它移出水池就會繼續"
+        : "這次抓不到:" + lack.join("、") + "。沒有推進任何一天,紀錄不受影響,稍後再試" };
+    }
 
     var cal = mkt.px[BENCH];
     if (st.last && cal[0][0] > st.last) {
@@ -452,8 +476,12 @@
     }
     var i = st.last ? idx(cal, st.last) + 1 : idx(cal, st.startOn);
     if (i < 0) i = 0;
+    /* 週末或假日啟用:從之後第一個交易日開始。用前一個交易日決定的話,
+       美股會用「啟用前就已經公開」的收盤價成交,現實中買不到那個價格 */
+    else if (!st.last && cal[i][0] < st.startOn) i++;
 
     /* 分割或歷史回溯:入帳過的收盤價被整段改寫。補算前先換算一次 */
+    var was = clone(st.units);
     Object.keys(st.units).forEach(function (id) {
       var r = rescale(st, id, mkt.px[id], st.units[id]);
       if (!r) return;
@@ -461,10 +489,23 @@
       st.adj.push({ n: st.trades.length + st.adj.length, d: st.last, id: id, from: st.units[id], q: r.q, cash: r.cash, k: r.k });
       st.notes.push({ d: st.last, to: st.last, k: "分割", t: "分割:" + id + " 歷史價格整段改為 " + +r.k.toFixed(4) + " 倍,股數 " + st.units[id] + " → " + r.q });
       st.units[id] = r.q; st.cash += r.cash;
+      /* 反分割後不足一股:全部換成現金,和賣光一樣把這一檔清掉 */
+      if (!r.q) { delete st.units[id]; delete st.susp[id]; delete st.refs[id]; delete st.last_px[id]; return; }
       st.last_px[id] = st.last_px[id] * r.k;
       st.refs[id] = st.refs[id].map(function (x) { return [x[0], at(mkt.px[id], x[0]) || x[1] * r.k]; });
       delete st.susp[id];
     });
+    /* 已排定還沒成交的股數也是照舊價格算的,要一起換算;整筆清倉就換成新的全部股數 */
+    if (st.pend) st.pend.orders.forEach(function (o) {
+      var now = at(mkt.px[o.id], st.pend.d);
+      if (!o.p || now == null || Math.abs(now / o.p - 1) < REWRITE) return;
+      o.q = o.side === "sell" && was[o.id] === o.q ? st.units[o.id] || 0 : Math.floor(o.q * o.p / now);
+      o.p = now;
+    });
+    if (st.pend) {
+      st.pend.orders = st.pend.orders.filter(function (o) { return o.q > 0; });
+      if (!st.pend.orders.length) st.pend = null;
+    }
     var bq = st.bench.q && rescale(st, "#bench", cal, st.bench.q);
     if (bq && !bq.bad) {
       st.bench.q = bq.q; st.bench.cash += bq.cash;
@@ -518,6 +559,12 @@
         : "美股休市:沒有新的美股收盤價,整批順延到下一個交易日");
       orders = []; st.redo = true;
     }
+    /* 昨天決定要賣的那檔今天才被暫停:買單原本要用那筆錢,一起順延重新算 */
+    var held0 = orders.length ? st.pend ? st.pend.orders.filter(function (o) { return o.side === "sell" && frozen[o.id]; }) : [] : [];
+    if (held0.length && orders.some(function (o) { return o.side === "buy"; })) {
+      note(st, X, "暫停中不能賣:" + held0.map(function (o) { return o.id; }).join("、") + ",同一批買單一起順延");
+      orders = []; st.redo = true;
+    }
     orders.sort(function (a, b) { return a.side === b.side ? 0 : a.side === "sell" ? -1 : 1; });
     orders.forEach(function (o) {
       if (frozen[o.id]) return;
@@ -548,7 +595,7 @@
 
     /* 對照線:第一個可成交日,同樣資金扣同樣費用全部買進 00631L 放著 */
     var bp = at(mkt.px[BENCH], X);
-    if (!first && !st.bench.start) {
+    if (!first && !st.bench.start && !st.bench.jump) {
       st.bench.q = affordable(BENCH, Infinity, bp, st.bench.cash, cfg);
       st.bench.cash += quote(BENCH, st.bench.q, bp, "buy", cfg).cash;
       st.bench.start = X;
@@ -591,7 +638,7 @@
       st.last_px[id] = px[id];
       st.refs[id] = (st.refs[id] || []).concat([[X, px[id]]]).slice(-REFS);
     }
-    if (!st.bench.jump) st.refs["#bench"] = (st.refs["#bench"] || []).concat([[X, bp]]).slice(-REFS);
+    if (st.bench.start && !st.bench.jump) st.refs["#bench"] = (st.refs["#bench"] || []).concat([[X, bp]]).slice(-REFS);
     st.last = X;
   }
 
@@ -606,9 +653,9 @@
 
   function decide(st, mkt, X, cfg, c) {
     var orders = [], V = c.V, min = V * cfg.minTrade, id;
-    /* seen:做決定時看到的最後一個美股收盤日,成交價必須比它新 */
+    /* seen:做決定時看到的最後一個美股收盤日,成交價必須比它新。p:當時的價格,分割時用來換算股數 */
     function keep() {
-      orders.forEach(function (o) { var h = mkt.px[o.id], r = h[idx(h, X)]; if (r && r.length > 2) o.seen = r[3]; });
+      orders.forEach(function (o) { var h = mkt.px[o.id], r = h[idx(h, X)]; o.p = r ? r[1] : null; if (r && r.length > 2) o.seen = r[3]; });
       if (orders.length) st.pend = { d: X, orders: orders };
     }
     function sell(h, amount, why) {
@@ -647,7 +694,7 @@
       var cash = st.cash, rest = {}, hold = 0;
       for (id in st.units) {
         if (c.frozen[id]) continue;
-        if ((id === TRIP_ID && st.trip.armed) || (newMonth && st.picks.indexOf(id) < 0)) { sell(id, null, dropWhy(id)); cash += c.val[id]; }
+        if ((id === TRIP_ID && st.trip.armed) || ((newMonth || kind === "redo") && st.picks.indexOf(id) < 0)) { sell(id, null, dropWhy(id)); cash += c.val[id]; }
         else { rest[id] = c.val[id]; hold += c.val[id]; }
       }
       var lackCash = cfg.riskCash * V - cash;
@@ -664,7 +711,7 @@
     for (id in all) {
       if (c.frozen[id]) continue;
       var w = (c.val[id] || 0) / V;
-      if (tg[id] ? EG.offBand(w, tg[id], { DRIFT: cfg.drift }) : w >= cfg.minTrade) off = true;
+      if (tg[id] ? EG.offBand(w, tg[id], { DRIFT: cfg.drift }) : w > 0 && w >= cfg.minTrade) off = true;
     }
     if (!off) return;
 
@@ -687,6 +734,20 @@
           : "強勢分數 " + pctText(r.s) + ",排第 " + r.n + ",買到 " + goal) });
       }
     });
+    /* 有持股被暫停時,它佔著的錢拿不出來:買單只能用「現金＋這批賣得的錢－該留的現金」,不夠就等比例縮小 */
+    if (Object.keys(st.units).some(function (h) { return c.frozen[h]; })) {
+      var cost = 0, room = st.cash - V;
+      for (id in tg) room += tg[id] * V;
+      orders.forEach(function (o) {
+        var v = o.q * at(mkt.px[o.id], X);
+        if (o.side === "buy") cost += v; else room += v;
+      });
+      if (cost > room) orders = orders.filter(function (o) {
+        if (o.side === "sell") return true;
+        o.q = Math.floor(o.q * Math.max(0, room) / cost);
+        return o.q > 0 && o.q * at(mkt.px[o.id], X) >= min;
+      });
+    }
     keep();
   }
 
@@ -725,14 +786,170 @@
     return t.toISOString().slice(0, 10);
   }
 
+  /** 一筆交易屬於哪一種動作。原因字串由這支程式自己寫,所以從開頭或關鍵字分辨 */
+  var KINDS = [["start", "開始建倉"], ["month", "每月汰弱留強"], ["release", "風險解除"], ["redo", "前一天沒成交"],
+    ["trim", "減碼讓現金"], ["removed", "移出水池"], ["trip", TRIP_ID + " 出場條件"], ["drift", "比重 "]];
+  function kindOf(why) {
+    for (var i = 0; i < KINDS.length; i++) if (why.indexOf(KINDS[i][1]) >= 0) return KINDS[i][0];
+    return "month";
+  }
+
+  /** 同一天的交易合成一組,新的在前。f = {side, id} 篩選,省略代表全部 */
+  function tradeDays(st, f) {
+    var out = [], g = null;
+    for (var i = st.trades.length - 1; i >= 0; i--) {
+      var t = st.trades[i];
+      if (f && ((f.side && t.side !== f.side) || (f.id && t.id !== f.id))) continue;
+      if (!g || g.d !== t.d) { g = { d: t.d, dec: t.dec, buy: 0, sell: 0, list: [] }; out.push(g); }
+      g[t.side]++; g.list.push(t);
+    }
+    /* 一天可能有好幾種原因:先講影響最大的那一種 */
+    out.forEach(function (x) { x.kind = topKind(x.list); });
+    return out;
+  }
+  function topKind(list) {
+    var ks = list.map(function (t) { return kindOf(t.why); });
+    return KINDS.map(function (k) { return k[0]; }).filter(function (k) { return ks.indexOf(k) >= 0; })[0];
+  }
+
+  var SAY = {
+    start: ["開始建倉", "依強勢分數選出最強的幾檔，買到目標比重。"],
+    month: ["每月換股", "每月第一個交易日重新排名：賣掉落選的，買進入選的。"],
+    release: ["風險解除，恢復配置", "防守條件都沒有觸發了，所以照名單補回目標比重。"],
+    redo: ["補做前一天沒成交的交易", "前一天缺價或美股休市，整批順延到有完整價格的這一天。"],
+    trim: ["防守減碼", ""],
+    removed: ["賣出你移出水池的標的", "你把它移出水池，所以在下一個交易日全部賣出。"],
+    trip: [TRIP_ID + " 出場", "油價與印度盧比同時超過門檻。"],
+    drift: ["調回目標比重", "有標的偏離目標太多，賣高買低拉回目標。"]
+  };
+  function kindText(k) { return SAY[k][0]; }
+  function md(d) { return +d.slice(5, 7) + "/" + +d.slice(8); }
+  function countText(g) {
+    return [g.sell ? "賣出 " + g.sell + " 檔" : "", g.buy ? "買進 " + g.buy + " 檔" : ""].filter(Boolean).join("、");
+  }
+
+  /** 這一批為什麼買賣。後半句依情況:trim 要接上減碼的結果 */
+  function sayWhy(k, list, tail) {
+    var cut = list.filter(function (t) { return kindOf(t.why) === "trim"; })[0];
+    if (k === "trim") return cut.why.split(",減碼")[0] + tail;
+    if (k === "month" && !list.some(function (t) { return t.side === "buy"; })) {
+      return "每月第一個交易日重新排名：賣掉落選的，這次沒有買進。" + (cut ? "另外減碼，讓現金回到安全水位。" : "");
+    }
+    return SAY[k][1];
+  }
+  /** 這次暫停,本人是不是已經按過確認(下一個交易日才會真的恢復) */
+  function ackedNow(st, id) {
+    return !!st.susp[id] && st.acks.some(function (a) { return a.id === id && a.date === st.susp[id].d; });
+  }
+  function leaving(st, id) { return !!st.units[id] && !activePool(st).some(function (p) { return p.id === id; }); }
+
+  /** 一句話:機器人最近做了什麼、為什麼、接下來等什麼。固定規則產生,不接任何 AI 服務 */
+  function brief(st) {
+    if (st.halt) return { tone: "bad", title: "已停止", why: md(st.halt.d) + " " + st.halt.why + "。", next: "請重置後重新開始。" };
+    if (!st.last) return { tone: "", title: "已啟用，等待第一個交易日",
+      why: "啟用日是 " + st.startOn + "。要等隔一個交易日出現，才能確定當天的收盤價；假日啟用就從下一個交易日算起。", next: "確定後自動選股建倉，不需要你操作。" };
+    var g = tradeDays(st)[0], p = st.pend, risk = st.risk, title, why;
+    if (p) {
+      var c = { buy: 0, sell: 0 };
+      p.orders.forEach(function (o) { c[o.side]++; });
+      title = md(p.d) + " 收盤後決定：" + countText(c);
+      why = sayWhy(topKind(p.orders), p.orders, "，所以減碼防守。");
+    } else if (g) {
+      title = md(g.d) + " " + SAY[g.kind][0] + "：" + countText(g);
+      why = sayWhy(g.kind, g.list, "，所以賣掉一部分，讓現金回到安全水位。");
+    } else {
+      title = "還沒有買進任何標的";
+      why = risk ? "目前在防守期，只能減碼不能買進。" : "目前沒有標的的強勢分數高於門檻，所以全部留現金。";
+    }
+    var held = Object.keys(st.units), stop = held.filter(function (h) { return st.susp[h] && !ackedNow(st, h); });
+    var out = held.filter(function (h) { return leaving(st, h) && !st.susp[h]; });
+    return { tone: risk ? "warn" : "", title: title, why: why.replace(/,/g, "、"),
+      next: (stop.length ? stop.join("、") + " 的價格異常，已暫停交易，請到下面的「配置」確認。" : "")
+        + (out.length ? out.join("、") + " 已移出水池，下一個交易日賣出。" : "") + (p ? "下一個交易日用收盤價成交。" : risk ? "防守中：不加碼，等風險條件解除再補回。"
+        : (out.length ? "" : "沒有待執行的交易。") + "下次換股預計 " + nextRebalance(st) + "。") };
+  }
+
+  /** 每一檔的目前比重與目標比重,含入選但還沒買的;最後一列是現金 */
+  function allocation(st) {
+    var cfg = currentCfg(st), t = targetsOf(st, cfg), eq = lastEquity(st), names = {}, sum = 0;
+    st.pool.forEach(function (p) { names[p.id] = p.name; });
+    var rows = Object.keys(Object.assign({}, t, st.units)).map(function (id) {
+      var q = st.units[id] || 0, v = Math.round(q * (st.last_px[id] || 0)), tg = t[id] || 0, w = eq > 0 ? v / eq : 0;
+      sum += tg;
+      return { id: id, name: names[id] || "", q: q, px: st.last_px[id] || null, v: v, w: w, t: tg,
+        off: tg ? EG.offBand(w, tg, { DRIFT: cfg.drift }) : w > 0 && w >= cfg.minTrade, susp: st.susp[id] || null, acked: ackedNow(st, id), out: leaving(st, id) };
+    }).sort(function (a, b) { return b.w - a.w || b.t - a.t || (a.id < b.id ? -1 : 1); });
+    return { rows: rows, risk: !!st.risk, cash: { v: st.cash, w: eq > 0 ? st.cash / eq : 0, t: st.risk ? Math.max(cfg.riskCash, 1 - sum) : 1 - sum } };
+  }
+
+  /**
+   * 進攻與防守期間分開算報酬,和對照線比;另外合計付出的費用。
+   * 某天的漲跌算給「前一天收盤時的狀態」:當天的部位是前一天就決定好的。
+   */
+  function stats(st) {
+    var o = { fee: 0, on: { n: 0, e: 1, b: 1 }, off: { n: 0, e: 1, b: 1 } }, p = null, mode = null;
+    st.trades.forEach(function (t) { o.fee += t.fee + t.tax; });
+    st.days.forEach(function (d) {
+      if (d.e != null && d.b != null) {
+        if (p && mode !== null) {
+          var x = mode ? o.off : o.on;
+          x.n++; x.e *= d.e / p.e; x.b *= d.b / p.b;
+        }
+        p = d;
+      }
+      if (d.r !== null) mode = d.r === 1;
+    });
+    [o.on, o.off].forEach(function (x) { x.e -= 1; x.b -= 1; });
+    o.feeRate = o.fee / st.capital;
+    return o;
+  }
+
   /** 讀回存檔時的基本檢查。回傳 null 代表可用 */
   function validateState(s) {
     if (!s || typeof s !== "object" || s.v !== VERSION) return "版本不符";
     if (!capitalOk(s.capital) || !Number.isFinite(s.cash) || !Array.isArray(s.cfgs) || !s.cfgs.length) return "欄位缺漏";
     if (!Array.isArray(s.pool) || !Array.isArray(s.trades) || !Array.isArray(s.days) || !Array.isArray(s.adj)
-      || !Array.isArray(s.rounds) || !Array.isArray(s.notes) || !Array.isArray(s.acks) || !s.units || !s.bench) return "欄位缺漏";
-    if (validateCfg(currentCfg(s))) return "設定無效";
+      || !Array.isArray(s.rounds) || !Array.isArray(s.notes) || !Array.isArray(s.acks)) return "欄位缺漏";
+    if (["units", "bench", "trip", "susp", "last_px", "refs"].some(function (k) { return !s[k] || typeof s[k] !== "object" || Array.isArray(s[k]); })
+      || typeof s.startOn !== "string" || !Number.isFinite(s.peak) || !Number.isFinite(s.mdd)
+      || Object.keys(s.units).some(function (k) { return !isPos(s.last_px[k]); })
+      || (s.pend && (typeof s.pend.d !== "string" || !Array.isArray(s.pend.orders) || !s.pend.orders.length))) return "欄位缺漏";
+    /* 畫面會直接拿來用的欄位:形狀不對就會讓整頁打不開,連還原的按鈕都看不到 */
+    var day = function (x) { return typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x); }, str = function (x) { return typeof x === "string"; };
+    var bad = function (list, ok) { return !list.every(function (x) { return !!x && typeof x === "object" && ok(x); }); };
+    if (!day(s.startOn) || (s.last !== null && !day(s.last)) || (s.picks !== null && !(Array.isArray(s.picks) && s.picks.every(str)))
+      || (s.halt && !(day(s.halt.d) && str(s.halt.why)))
+      || bad(s.pool, function (p) { return str(p.id) && str(p.sym) && str(p.name); })
+      || bad(s.days, function (d) { return day(d.d) && Number.isFinite(d.c); })
+      || bad(s.trades, function (t) { return day(t.d) && str(t.id) && str(t.why) && (t.side === "buy" || t.side === "sell")
+        && ["q", "px", "fill", "gross", "fee", "tax", "cash"].every(function (k) { return Number.isFinite(t[k]); }); })
+      || bad(s.notes, function (n) { return str(n.d) && str(n.to) && str(n.t) && str(n.k); })
+      || bad(s.rounds, function (r) { return Number.isFinite(r.capital) && Number.isFinite(r.ret) && Number.isFinite(r.mdd); })
+      || (s.pend && bad(s.pend.orders, function (o) { return str(o.id) && str(o.why) && Number.isFinite(o.q); }))) return "欄位格式不正確";
+    if (bad(s.cfgs, function (c) { return day(c.on) && !!c.cfg && !validateCfg(c.cfg); })) return "設定無效";
     return s.halt ? null : audit(s);
+  }
+
+  /* ── 備份:獨立的檔案格式,和真實持倉的備份互不相通 ── */
+  var KIND = "etf2x.robot";
+  function backup(st) { return JSON.stringify({ kind: KIND, state: st }); }
+  /** 這些欄位是給人看的文字,畫面會跳脫;其餘的字串不該出現角括號 */
+  var FREE = { name: 1, why: 1, t: 1 };
+  function hasMarkup(x, k) {
+    if (typeof x === "string") return !FREE[k] && /[<>]/.test(x);
+    return !!x && typeof x === "object" && Object.keys(x).some(function (n) { return /[<>]/.test(n) || hasMarkup(x[n], n); });
+  }
+  /** 讀備份檔。回傳 {state} 或 {error};檔案有問題就整份拒絕,不自動修正 */
+  function readBackup(text) {
+    var o = null;
+    try { o = JSON.parse(text); } catch (e) { return { error: "檔案不是有效的 JSON" }; }
+    if (!o || o.kind !== KIND) return { error: o && (o.units || o.inst) ? "這是真實持倉的備份,不是機器人的" : "這不是機器人的備份檔" };
+    var why;
+    try {
+      why = (hasMarkup(o.state) ? "內容含有不允許的字元" : null) || validateState(o.state)
+        || (o.state.pool.some(function (p) { return !p || !codeOk(p.id) || [p.id, p.id + ".TW", p.id + ".TWO"].indexOf(p.sym) < 0; }) ? "標的代碼不正確" : null);
+    } catch (e) { why = "欄位缺漏"; }
+    return why ? { error: why } : { state: o.state };
   }
 
   return {
@@ -741,6 +958,7 @@
     create: create, reset: reset, addPool: addPool, removePool: removePool, changeCfg: changeCfg, ackJump: ackJump,
     activePool: activePool, currentCfg: currentCfg, summary: summary, lastEquity: lastEquity, needed: needed,
     advance: advance, preview: preview, poolStatus: poolStatus, nextRebalance: nextRebalance,
-    marketAt: marketAt, monthSma: monthSma, clean: clean, audit: audit, validateState: validateState
+    brief: brief, allocation: allocation, stats: stats, tradeDays: tradeDays, kindText: kindText, countText: countText,
+    marketAt: marketAt, monthSma: monthSma, clean: clean, audit: audit, validateState: validateState, backup: backup, readBackup: readBackup
   };
 });

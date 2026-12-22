@@ -328,7 +328,7 @@ vixLast vixAbove tripwireArmed brent usdinr fx
 虛擬資金的完整狀態:設定歷程、水池、現金、股數、每筆成交、每日資產、歷次重置。與 ① 完全分開。
 
 ```
-打開頁面 → index.html 的機器人區塊讀 etf2x.robot(壞掉就隔離成 etf2x.robot.corrupt.<ts>)
+打開機器人頁 → index.html 的機器人區塊讀 etf2x.robot(壞掉就隔離成 etf2x.robot.corrupt.<ts>)
   → R.needed(state) 列出要抓的代碼 → /quotes 最多 6 個並行、各重試 3 次
   → R.advance(state, raw) 依序補算每個已確定的交易日
        每日:對帳與跳動檢查 → 成交前一天的單 → 記總資產 → 判斷風險與扳機 → 決定明天的單

@@ -21,6 +21,7 @@ require("./parity.test.js");
 require("./monitor.test.js");
 require("./dataset.test.js");
 require("./ui-refresh.test.js");
+require("./ui-bugs.test.js");
 require("./robot.test.js");
 if (withContract) require("./contract.test.js");
 

@@ -539,3 +539,72 @@ describe("機器人 · 防線", () => {
     a.deepStrictEqual(JSON.parse(JSON.stringify(E.PARAMS)), spec);
   });
 });
+
+/* ── 給畫面用的整理:摘要、配置對照、攻防統計、交易分組 ── */
+describe("機器人 · 白話摘要與統計", () => {
+  const Z = require("./data/robot-prices.json").series, px = {};
+  for (const k in Z) { const id = k.replace(".TW", ""); if (R.codeOk(id)) px[id] = Z[k]; }
+  const all = { px, spx: Z["^GSPC"], vix: Z["^VIX"], brent: Z["BZ=F"], inr: Z["USDINR=X"], fx: Z["TWD=X"] };
+  const until = d => { const f = h => h.filter(r => r[0] <= d), o = { px: {} }; for (const k in all) if (k === "px") for (const i in px) o.px[i] = f(px[i]); else o[k] = f(all[k]); return o; };
+  const fresh = () => R.create({ capital: 1000000, cfg: R.defaults(), on: "2025-06-02", pool: Object.keys(px).map(id => ({ id, name: "" })) });
+  const full = R.advance(fresh(), all).state;
+
+  it("每一筆真實交易的原因都分得出種類,日期由新到舊,一筆不漏", a => {
+    const G = R.tradeDays(full);
+    a.strictEqual(G.reduce((n, g) => n + g.list.length, 0), full.trades.length);
+    G.forEach((g, i) => { if (i) a.ok(G[i - 1].d > g.d); a.ok(R.kindText(g.kind).length > 3); a.strictEqual(g.buy + g.sell, g.list.length); });
+    const seen = {}; G.forEach(g => { seen[g.kind] = 1; });
+    ["start", "month", "trim", "release"].forEach(k => a.ok(seen[k], "真實價格應該出現 " + k));
+  });
+  it("篩選只留符合的買賣與標的", a => {
+    const id = full.trades[0].id;
+    R.tradeDays(full, { side: "sell", id }).forEach(g => g.list.forEach(t => { a.strictEqual(t.side, "sell"); a.strictEqual(t.id, id); }));
+    a.strictEqual(R.tradeDays(full, { side: "buy", id: "NONE" }).length, 0);
+  });
+  it("一句話摘要:每一天都講得出動作、原因、接下來,而且和狀態一致", a => {
+    let s = fresh(), b = R.brief(s);
+    a.match(b.title, /等待第一個交易日/);
+    for (const d of px["00631L"].map(r => r[0]).filter(d => d > "2025-06-02").filter((_, i) => i % 7 === 0)) {
+      s = R.advance(s, until(d)).state; b = R.brief(s);
+      [b.title, b.why, b.next].forEach(x => a.ok(typeof x === "string" && x.length > 3 && !/undefined|NaN|null/.test(x), d + " " + x));
+      if (s.pend) { a.match(b.title, /收盤後決定/); a.match(b.next, /下一個交易日/); }
+      else if (s.risk) a.match(b.next, /防守中/); else a.match(b.next, /下次換股預計 20\d\d-/);
+    }
+    s.halt = { d: "2026-01-02", why: "現金對不上" };
+    a.strictEqual(R.brief(s).tone, "bad"); a.match(R.brief(s).next, /重置/);
+  });
+  it("配置對照:目前比重加上現金等於 100%,目標和選股一致", a => {
+    const x = R.allocation(full), sum = x.rows.reduce((n, r) => n + r.w, x.cash.w);
+    a.ok(Math.abs(sum - 1) < 1e-9, "合計 " + sum);
+    full.picks.forEach(id => a.ok(x.rows.some(r => r.id === id), id + " 入選就要列出來"));
+  });
+  it("攻防分開算:兩段相乘等於整段報酬,費用等於逐筆加總", a => {
+    const s = R.stats(full), D = full.days.filter(d => d.e != null && d.b != null);
+    a.ok(Math.abs((1 + s.on.e) * (1 + s.off.e) - D[D.length - 1].e / D[0].e) < 1e-9);
+    a.ok(Math.abs((1 + s.on.b) * (1 + s.off.b) - D[D.length - 1].b / D[0].b) < 1e-9);
+    a.strictEqual(s.on.n + s.off.n, D.length - 1);
+    a.strictEqual(s.fee, full.trades.reduce((n, t) => n + t.fee + t.tax, 0));
+  });
+});
+
+describe("機器人 · 備份與還原", () => {
+  const E = require("../engine/engine.js");
+  const Z = require("./data/robot-prices.json").series, px = {};
+  for (const k in Z) { const id = k.replace(".TW", ""); if (R.codeOk(id)) px[id] = Z[k]; }
+  const st = R.advance(R.create({ capital: 1000000, cfg: R.defaults(), on: "2025-06-02", pool: Object.keys(px).map(id => ({ id, name: "S&P <測試>" })) }),
+    { px, spx: Z["^GSPC"], vix: Z["^VIX"], brent: Z["BZ=F"], inr: Z["USDINR=X"], fx: Z["TWD=X"] }).state;
+  const edit = f => { const s = JSON.parse(JSON.stringify(st)); f(s); return R.readBackup(R.backup(s)).error; };
+
+  it("匯出再還原,內容完全一樣", a => { a.deepStrictEqual(R.readBackup(R.backup(st)).state, st); });
+  it("真實持倉和機器人的備份互相拒收", a => {
+    a.match(E.validateImport(JSON.parse(R.backup(st))), /機器人/);
+    a.match(R.readBackup(JSON.stringify({ units: { A: 1 }, inst: [] })).error, /真實持倉/);
+  });
+  it("被改過或損壞的檔案整份拒絕", a => {
+    a.ok(R.readBackup("{").error); a.ok(R.readBackup("null").error); a.ok(R.readBackup('{"kind":"etf2x.robot"}').error);
+    a.match(edit(s => { s.cash += 1; }), /現金對不上/);
+    a.match(edit(s => { s.days[0].d = "<img src=x>"; }), /不允許的字元/);
+    a.match(edit(s => { s.pool[0].sym = "OTHER"; }), /代碼/);
+    a.ok(edit(s => { s.pool = [null]; }));
+  });
+});

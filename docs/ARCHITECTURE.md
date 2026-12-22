@@ -74,6 +74,7 @@ engine/
   engine.js         1,077 行。37 個函式。純函式,無 DOM / 無網路 / 無 localStorage。
   engine.json       由 dump-params.js 產生的機器可讀規格。勿手動編輯。
   dump-params.js    產生 engine.json
+  robot.js          模擬機器人核心(2026-12-22 加入,見 §8 ④)。純函式,掛 window.ETFRobot。
 data/
   d_rets.json       432 筆月報酬(純陣列)。設定頁「最壞情況」用。
 monitor/
@@ -322,11 +323,29 @@ vixLast vixAbove tripwireArmed brent usdinr fx
 
 ---
 
+### ④ `localStorage["etf2x.robot"]` — 模擬機器人,只在本機(2026-12-22 加入)
+
+虛擬資金的完整狀態:設定歷程、水池、現金、股數、每筆成交、每日資產、歷次重置。與 ① 完全分開。
+
+```
+打開頁面 → index.html 的機器人區塊讀 etf2x.robot(壞掉就隔離成 etf2x.robot.corrupt.<ts>)
+  → R.needed(state) 列出要抓的代碼 → /quotes 最多 6 個並行、各重試 3 次
+  → R.advance(state, raw) 依序補算每個已確定的交易日
+       每日:對帳與跳動檢查 → 成交前一天的單 → 記總資產 → 判斷風險與扳機 → 決定明天的單
+       風險、扳機、容忍帶都呼叫 engine.js
+  → 寫回 etf2x.robot → 重畫
+```
+
+`engine/robot.js` 載入失敗時只有機器人頁顯示錯誤;`engine/engine.js` 載入失敗仍是整頁停機。
+
+---
+
 ## 9. index.html 的 36 個函式,四個頁面
 
 ```
 #view-today   本月檢查。一句話結論 + 訂單 + 市場快照
 #view-hold    持倉。每檔的市值、權重、偏離、損益
+#view-robot   模擬機器人。只用虛擬資金,與其他頁的資料分開
 #view-set     設定。標的、目標權重、現金、貼上庫存、最壞情況
 #view-more    備份與進階。沒有自己的頁籤,高亮留給「設定」
 ```

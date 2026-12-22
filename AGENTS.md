@@ -15,6 +15,7 @@
 ```
 index.html        PWA:取資料、存狀態、呈現。★ 不含決策邏輯
 engine/engine.js  決策核心「單一真相」。純函式,37 個函式,無 DOM / 無網路 / 無 localStorage
+engine/robot.js   模擬機器人,只用虛擬資金。純函式,規則呼叫 engine.js
 monitor/check.js  每日監控:抓資料 → 用同一份引擎判斷 → 例外才開 GitHub Issue
 test/             7 個檔 282 項
 ```
@@ -104,6 +105,7 @@ main 分支根目錄 → GitHub Pages → https://marschannewtag-spec.github.io/
 | 新增 UI 功能 | 如果它需要新的決策邏輯,邏輯寫進 `engine/engine.js` 並補測試,網頁只呼叫 |
 | 改 `engine/engine.js` 的**程式碼** | 行為不變的重構可以。`node test/run.js` 全綠,且 `test/parity.test.js` 必須綠 |
 | 真的要改 `PARAMS` | 三件事一起:改值 → `node engine/dump-params.js` 重新產生 `engine.json` → 在 `golden.test.js` 記錄新行為。CI 第 2 關會抓參數漂移 |
+| 改 `engine/robot.js` | 風險、扳機、容忍帶一律呼叫 `engine.js`,不可重寫。策略數字只放 `SPEC`。只能讀寫 `etf2x.robot`,不可碰 `etf2x`。不可用到決定日之後的資料,`test/robot.test.js` 釘住 |
 | 改 `monitor/check.js` | `evaluate()` **由設計上拿不到持倉**(參數只有前次心跳與市場觀測)。`test/monitor.test.js` 釘住這件事,不要給它持倉 |
 
 ---

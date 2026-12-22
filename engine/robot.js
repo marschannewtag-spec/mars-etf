@@ -861,6 +861,28 @@
     return s.halt ? null : audit(s);
   }
 
+  /* ── 備份:獨立的檔案格式,和真實持倉的備份互不相通 ── */
+  var KIND = "etf2x.robot";
+  function backup(st) { return JSON.stringify({ kind: KIND, state: st }); }
+  /** 這些欄位是給人看的文字,畫面會跳脫;其餘的字串不該出現角括號 */
+  var FREE = { name: 1, why: 1, t: 1 };
+  function hasMarkup(x, k) {
+    if (typeof x === "string") return !FREE[k] && /[<>]/.test(x);
+    return !!x && typeof x === "object" && Object.keys(x).some(function (n) { return /[<>]/.test(n) || hasMarkup(x[n], n); });
+  }
+  /** 讀備份檔。回傳 {state} 或 {error};檔案有問題就整份拒絕,不自動修正 */
+  function readBackup(text) {
+    var o = null;
+    try { o = JSON.parse(text); } catch (e) { return { error: "檔案不是有效的 JSON" }; }
+    if (!o || o.kind !== KIND) return { error: o && (o.units || o.inst) ? "這是真實持倉的備份,不是機器人的" : "這不是機器人的備份檔" };
+    var why;
+    try {
+      why = validateState(o.state) || (hasMarkup(o.state) ? "內容含有不允許的字元" : null)
+        || (o.state.pool.some(function (p) { return !p || !codeOk(p.id) || [p.id, p.id + ".TW", p.id + ".TWO"].indexOf(p.sym) < 0; }) ? "標的代碼不正確" : null);
+    } catch (e) { why = "欄位缺漏"; }
+    return why ? { error: why } : { state: o.state };
+  }
+
   return {
     SPEC: SPEC, DEFAULT_CAPITAL: DEFAULT_CAPITAL, BENCH: BENCH, TRIP_ID: TRIP_ID, VERSION: VERSION,
     defaults: defaults, validateCfg: validateCfg, capitalOk: capitalOk, codeOk: codeOk, marketOf: marketOf, STARTER: STARTER, poolFrom: poolFrom,
@@ -868,6 +890,6 @@
     activePool: activePool, currentCfg: currentCfg, summary: summary, lastEquity: lastEquity, needed: needed,
     advance: advance, preview: preview, poolStatus: poolStatus, nextRebalance: nextRebalance,
     brief: brief, allocation: allocation, stats: stats, tradeDays: tradeDays, kindOf: kindOf, kindText: kindText, countText: countText,
-    marketAt: marketAt, monthSma: monthSma, clean: clean, audit: audit, validateState: validateState
+    marketAt: marketAt, monthSma: monthSma, clean: clean, audit: audit, validateState: validateState, backup: backup, readBackup: readBackup
   };
 });

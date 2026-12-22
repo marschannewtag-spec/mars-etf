@@ -165,7 +165,7 @@ main{padding:var(--pad);min-width:0}
 .hname{font-weight:600;font-size:15px}
 .hname .nm{color:var(--muted);font-size:var(--fs-small);font-weight:400;margin-left:6px}
 .chip{display:inline-block;padding:2px 9px;border-radius:var(--radius-control);
-  font-size:12px;background:var(--pill-neu-bg);color:var(--pill-neu-ink);margin-left:8px;font-weight:500}
+  font-size:var(--fs-small);background:var(--pill-neu-bg);color:var(--pill-neu-ink);margin-left:8px;font-weight:500}
 .hval{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:500;font-size:var(--fs-kpi)}
 .hsub{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;
   font-family:var(--mono);font-variant-numeric:tabular-nums;margin-top:6px}
@@ -269,6 +269,8 @@ button.sec{background:transparent;color:var(--text);border-color:var(--control)}
 button.sec:hover{background:var(--raised)}
 button:disabled{opacity:.45;cursor:default}
 button.wide{width:100%}
+button.link{display:block;margin:8px auto 0;background:transparent;color:var(--muted);font-weight:400;text-decoration:underline;text-underline-offset:4px}
+button.link:hover{color:var(--text);background:transparent}
 
 /* ── 視圖 ─────────────────────────────────────────────────── */
 .view{display:none}.view.active{display:block}
@@ -361,6 +363,7 @@ body.private .privacy-verdict{display:block}
 .verdictCard:has(.verdict.act),#rbHead.verdictCard{border-top-color:var(--accent)}
 .verdictCard:has(.verdict.warn){border-top-color:var(--warning)}
 .verdictCard:has(.verdict.bad),#rbHead.verdictCard.warn,#rbHead.verdictCard.bad{border-top-color:var(--negative)}
+.card h2.sub{margin:0;font-size:var(--fs-body);font-weight:600;color:var(--text)}
 .card.act-card{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between}
 .hrow,.hsub,.hcost,.hfoot{flex-wrap:wrap}
 .hname,.stamp,.note{overflow-wrap:anywhere}
@@ -546,7 +549,7 @@ body.private #view-robot .rb-private{display:none}
     <h1>持倉</h1>
     <div class="heroSub" id="holdPnl"></div>
   </div></div>
-  <div class="card act-card" id="holdEmpty" hidden><div><h3>還沒有持倉</h3><div class="note" style="margin-top:6px">貼上券商庫存或填入現金，這裡就會顯示每一檔的市值、比重和離目標多遠。</div></div><button type="button" data-v="set">貼上券商庫存</button></div>
+  <div class="card act-card" id="holdEmpty" hidden><div><h2 class="sub">還沒有持倉</h2><div class="note" style="margin-top:6px">貼上券商庫存或填入現金，這裡就會顯示每一檔的市值、比重和離目標多遠。</div></div><button type="button" data-v="set">貼上券商庫存</button></div>
   <div id="holdBody">
 
   <div class="card" style="margin-bottom:var(--gap)">
@@ -602,7 +605,7 @@ body.private #view-robot .rb-private{display:none}
     <div class="sec-row">
       <div class="lab"><b>手動校正</b>實際成交與建議不同時改這裡。</div>
       <div class="card">
-        <h3>持有數（股）</h3>
+        <h2 class="sub">持有數（股）</h2>
         <div class="grid2" id="unitBox"></div>
         <div class="grid2" style="margin-top:4px">
           <div><label for="cashTWD">現金 TWD(萬)</label><input id="cashTWD" type="number" value="0"></div>
@@ -1147,6 +1150,19 @@ function planHead(plan){
   return "把每一檔拉回目標比例,現金留 "+(plan.targetCash*100)+"%。"
     +(plan.tieredBuy?"目前離最高點 "+(plan.dd*100).toFixed(0)+"%,分批加碼作用中。":"");
 }
+/* 為什麼要動。判斷全在 EG.planReasons,這裡只組句子 */
+function planWhy(plan,ctx,st){
+  const p=function(x){return (x*100).toFixed(1)+"%"};
+  if(plan.kind==="trim"){
+    const s=Q.sig,a=[];
+    if(+s.spx.last<+s.spx.sma12m)a.push("S&P 500 跌破 12 個月均線");
+    if(+s.vix.last>P.VIX_THRESHOLD)a.push("VIX 超過 "+P.VIX_THRESHOLD);
+    return a.join("，")+"，而現金只有 "+p(st.cf)+"。";
+  }
+  const r=EG.planReasons(ctx,st),top=r.off.slice(0,2).map(function(x){return x.id+" 現在 "+p(x.w)+"，目標 "+p(x.t)});
+  if(r.off.length)return r.off.length+" 檔偏離目標太多"+(r.off.length>1?"，最多的是 ":"：")+top.join("；")+"。";
+  return "現金現在 "+p(r.cash.w)+"，目標 "+p(r.cash.t)+"。";
+}
 /**
  * 決策委由共用引擎,本函式只做兩件事:
  *   1. 把引擎的結構化輸出轉成畫面用的形狀
@@ -1166,7 +1182,7 @@ function makePlan(st){
     kind:plan.kind,
     orders:plan.orders.map(function(o){return{m:orderText(o),side:o.side}}),
     units:plan.units,cash:plan.cash,
-    head:planHead(plan),headSide:plan.kind==="trim"?"sell":"buy"
+    head:planWhy(plan,ctx,st)+planHead(plan),headSide:plan.kind==="trim"?"sell":"buy"
   };
 }
 async function applyPlan(plan,tag){
@@ -1698,6 +1714,18 @@ document.addEventListener("change",function(e){
     try{store(f(s))}catch(e){toast(zh(e.message||e));return false}
     draw();run();return true;
   }
+  /* 還原備份:和真實持倉的匯入分開,兩種檔案互相拒收 */
+  const pickFile=document.createElement("input");pickFile.type="file";pickFile.accept="application/json";
+  pickFile.onchange=async function(){
+    const f=pickFile.files[0];if(!f)return;
+    pickFile.value="";
+    const r=R.readBackup(await f.text());
+    if(r.error){toast("沒有還原："+zh(r.error)+"。目前的紀錄沒有變動");return}
+    if(load()&&!confirm("用這份備份取代目前的機器人紀錄？\n備份："+r.state.startOn+" 開始，"+r.state.trades.length+" 筆交易。\n目前的紀錄會被蓋掉，真實持倉不受影響。"))return;
+    try{store(r.state)}catch(e){toast(zh(e.message||e));return}
+    shape="";say("");draw();run();window.scrollTo(0,0);toast("已還原機器人紀錄");
+  };
+  box.addEventListener("click",function(e){if(e.target.closest("[data-restore]"))pickFile.click()});
   /* 回傳 {h:歷史} 或 {gone:來源有回應但說沒有這個代碼}。連線失敗兩者都沒有 */
   async function history(sym){
     let gone=false;
@@ -1854,7 +1882,7 @@ document.addEventListener("change",function(e){
       +"<p class='verdictSub'>自動選股、買賣、再平衡，每一筆都說明原因。不會連到券商，也不會動到你的真實持倉。</p>"
       +"<label for='rbCap'>初始虛擬資金（台幣）</label><input id='rbCap' type='number' inputmode='numeric' min='10000' step='1' value='"+R.DEFAULT_CAPITAL+"'>"
       +"<fieldset><legend>模式</legend>"+opt("balanced",d.balancedMax,d.balancedCash,"比較分散。")+opt("strong",d.strongMax,d.strongCash,"集中在最強的，起伏比較大。")+"</fieldset>"
-      +"<button id='rbStart' class='wide'>啟用機器人</button>"
+      +"<button id='rbStart' class='wide'>啟用機器人</button><button class='link' data-restore>有備份？從備份還原</button>"
       +"<h2 style='margin-top:28px'>啟用後會發生什麼</h2><div id='rbSteps'>"+steps(d,-1)+"</div></div>"
       +"<div class='card'><h2>會從這 "+all.length+" 檔裡面挑</h2>"
       +group(all,function(L){return "<ul class='rb-names'>"+L.map(function(x){return "<li><b>"+esc(x.id)+"</b> <small>"+esc(x.name)+"</small></li>"}).join("")+"</ul>"})
@@ -1903,7 +1931,7 @@ document.addEventListener("change",function(e){
       +"<div class='card'><h2>策略設定</h2><div class='note' style='margin-top:0' id='rbCfgT'></div>"
       +"<details class='guide'><summary>查看與修改</summary><div class='rb-set'>"+R.SPEC.map(field).join("")+"</div>"
       +"<div class='rb-row' style='margin-top:20px'><button id='rbSave'>儲存設定</button><button class='sec' id='rbDef'>填回預設值</button></div></details></div>"
-      +"<div class='card rb-private'><h2>重新開始</h2><div class='rb-row'><div><label for='rbCap2'>新的初始虛擬資金（台幣）</label><input id='rbCap2' type='number' inputmode='numeric' min='10000' step='1' value='"+st.capital+"'></div>"
+      +"<div class='card rb-private'><h2>備份與重新開始</h2><div class='rb-filter' style='margin-bottom:20px'><button class='sec' id='rbExp'>匯出機器人紀錄</button><button class='sec' data-restore>從備份還原</button></div><div class='rb-row'><div><label for='rbCap2'>新的初始虛擬資金（台幣）</label><input id='rbCap2' type='number' inputmode='numeric' min='10000' step='1' value='"+st.capital+"'></div>"
       +"<div><button class='sec wide' id='rbReset'>重置並重新開始</button></div></div><div class='note'>沿用上面的設定與水池。這一輪的起訖日、報酬率與最大跌幅會留一行紀錄。</div><div class='rb-list' id='rbRounds'></div></div>"
       +"<div class='note'>模擬假設：收盤後決定，下一個交易日收盤價成交；最新一個交易日要等下一個交易日出現才入帳。美股以台幣計價，用決定當晚的美股收盤與匯率。未計入配息，所以會配息的 ETF（例如 SGOV）實際報酬會比畫面高。過去的模擬結果不代表未來。</div>";
     cfgShown="";
@@ -1918,6 +1946,13 @@ document.addEventListener("change",function(e){
       if(err){toast(zh(err));return}
       if(JSON.stringify(c)===JSON.stringify(R.currentCfg(s))){toast("設定沒有變");return}
       if(change(function(x){return R.changeCfg(x,c,todayTPE())}))toast("已儲存，之後的交易日開始使用");
+    };
+    $("rbExp").onclick=function(){
+      const s=load();if(!s){draw();return}
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(new Blob([R.backup(s)],{type:"application/json"}));
+      a.download="etf2x-robot-"+todayTPE()+".json";a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
     };
     $("rbReset").onclick=function(){
       const cap=+$("rbCap2").value;
@@ -1964,10 +1999,10 @@ document.addEventListener("change",function(e){
       +"<div class='n'>"+p1(r.w)+" <small>/ "+p1(r.t)+"</small></div><div class='n"+(off?" wn":"")+"'>"+(Math.abs(gap)<0.05?"0.0":(gap>0?"+":"−")+Math.abs(gap).toFixed(1))+" <small>點</small></div>"+(extra||"")+"</div>"};
     $("rbAlloc").innerHTML="<div class='rb-al rb-alh' aria-hidden='true'><span>標的</span><span></span><span class='n'>目前 / 目標</span><span class='n'>偏離</span></div>"
       +a.rows.map(function(r){
-        return row(esc(r.id),esc(r.name)+"</small><small class='sub'>"+(r.q?fmt(r.q)+" 股 · "+fmt(r.v):"還沒買進"),r,r.off&&!a.risk,
+        return row(esc(r.id),esc(r.name)+"</small><small class='sub'>"+(r.q?fmt(r.q)+" 股 · "+fmt(r.v):"還沒買進"),r,r.off&&!a.risk&&!st.pend,
           r.susp?"<div class='full wn'><small class='wn'>暫停交易："+esc(zh(r.susp.why))+"（"+esc(r.susp.d)+"）。若是分割，來源更新歷史後會自動恢復。</small><br><button class='sec' data-ack='"+esc(r.id)+"' data-d='"+esc(r.susp.d)+"' style='margin-top:8px'>確認是真實漲跌，恢復交易</button></div>":"")}).join("")
       +row("現金","</small><small class='sub'>"+fmt(a.cash.v),a.cash,false)
-      +"<div class='note'>長條是目前比重，白線是目標。"+(a.risk?"防守期間只減不加，所以持股會低於平常的目標，這是正常的。":"偏離超過容忍範圍會變成橘色，下一個交易日自動調回。")+"</div>";
+      +"<div class='note'>長條是目前比重，白線是目標。"+(a.risk?"防守期間只減不加，所以持股會低於平常的目標，這是正常的。":st.pend?"已經排好買賣，等下一個交易日成交。":"偏離超過容忍範圍會變成橘色，下一個交易日自動調回。")+"</div>";
   }
   function drawTrades(st){
     const f={side:$("rbSide").value,id:$("rbWho").value},G=R.tradeDays(st,f),names=nameOf(st);

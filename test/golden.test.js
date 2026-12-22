@@ -310,3 +310,17 @@ describe("黃金案例 · 正常期再平衡", () => {
     a.strictEqual(plan.targetCash, 0.10);
   });
 });
+
+describe("黃金案例 · 為什麼要動", () => {
+  it("列出的項目就是超出容忍帶的項目,偏離最多的在前;都在帶內就是空的", (a) => {
+    const { ctx, st } = scenario({ units: { A: 5000, B: 0, C: 0 }, cashTWD: 0 });
+    const r = E.planReasons(ctx, st);
+    a.strictEqual(E.makePlan(ctx, st).kind, "rebalance");
+    a.ok(r.off.length >= 2); a.strictEqual(r.off[0].id, "A"); a.strictEqual(r.cash.off, true);
+    r.off.forEach((x, i) => { a.ok(E.offBand(x.w, x.t)); if (i) a.ok(Math.abs(x.w - x.t) <= Math.abs(r.off[i - 1].w - r.off[i - 1].t)); });
+    const ok = scenario({ units: {}, cashTWD: 1000000 }), plan = E.makePlan(ok.ctx, ok.st);
+    const ctx2 = Object.assign({}, ok.ctx, { units: plan.units, cashTWD: plan.cash });
+    const st2 = E.computeState(ctx2, { peak: 0, tierTc: P.BASE, signal: okSignal() });
+    if (E.makePlan(ctx2, st2).kind === "hold") a.strictEqual(E.planReasons(ctx2, st2).off.length, 0);
+  });
+});

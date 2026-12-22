@@ -586,3 +586,25 @@ describe("機器人 · 白話摘要與統計", () => {
     a.strictEqual(s.fee, full.trades.reduce((n, t) => n + t.fee + t.tax, 0));
   });
 });
+
+describe("機器人 · 備份與還原", () => {
+  const E = require("../engine/engine.js");
+  const Z = require("./data/robot-prices.json").series, px = {};
+  for (const k in Z) { const id = k.replace(".TW", ""); if (R.codeOk(id)) px[id] = Z[k]; }
+  const st = R.advance(R.create({ capital: 1000000, cfg: R.defaults(), on: "2025-06-02", pool: Object.keys(px).map(id => ({ id, name: "S&P <測試>" })) }),
+    { px, spx: Z["^GSPC"], vix: Z["^VIX"], brent: Z["BZ=F"], inr: Z["USDINR=X"], fx: Z["TWD=X"] }).state;
+  const edit = f => { const s = JSON.parse(JSON.stringify(st)); f(s); return R.readBackup(R.backup(s)).error; };
+
+  it("匯出再還原,內容完全一樣", a => { a.deepStrictEqual(R.readBackup(R.backup(st)).state, st); });
+  it("真實持倉和機器人的備份互相拒收", a => {
+    a.match(E.validateImport(JSON.parse(R.backup(st))), /機器人/);
+    a.match(R.readBackup(JSON.stringify({ units: { A: 1 }, inst: [] })).error, /真實持倉/);
+  });
+  it("被改過或損壞的檔案整份拒絕", a => {
+    a.ok(R.readBackup("{").error); a.ok(R.readBackup("null").error); a.ok(R.readBackup('{"kind":"etf2x.robot"}').error);
+    a.match(edit(s => { s.cash += 1; }), /現金對不上/);
+    a.match(edit(s => { s.days[0].d = "<img src=x>"; }), /不允許的字元/);
+    a.match(edit(s => { s.pool[0].sym = "OTHER"; }), /代碼/);
+    a.ok(edit(s => { s.pool = [null]; }));
+  });
+});

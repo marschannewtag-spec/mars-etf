@@ -367,6 +367,7 @@
    */
   function validateImport(o) {
     if (!o || typeof o !== "object" || Array.isArray(o)) return "最外層必須是一個物件";
+    if (o.kind === "etf2x.robot") return "這是機器人的備份,請到「機器人」頁匯入。真實持倉沒有變動";
     if (o.units != null) {
       if (typeof o.units !== "object" || Array.isArray(o.units)) return "units 必須是物件";
       for (var k in o.units) {
@@ -602,6 +603,24 @@
       kind: "rebalance", orders: orders, units: units, cash: V - after,
       targetCash: tc, tieredBuy: dd <= P.T30, dd: dd
     };
+  }
+
+  /**
+   * 為什麼這個月要動:列出超出容忍帶的項目,偏離最多的排前面。
+   * 和 makePlan 用同一條 offBand,不另寫判斷;只給畫面說明用,不影響訂單。
+   * @returns {off:[{id, w, t}], cash:{w, t, off}}  比重都是佔總值的比例
+   */
+  function planReasons(ctx, st, P) {
+    P = P || PARAMS;
+    var off = [];
+    live(ctx.inst).forEach(function (i) {
+      var v = valueTWD(i, ctx.units || {}, ctx.prices, ctx.fx);
+      if (v == null || !(st.V > 0)) return;
+      var w = v / st.V, t = targetWeight(i, st.tc, ctx.inst);
+      if (offBand(w, t, P)) off.push({ id: i.id, w: w, t: t });
+    });
+    off.sort(function (a, b) { return Math.abs(b.w - b.t) - Math.abs(a.w - a.t); });
+    return { off: off, cash: { w: st.cf, t: st.tc, off: offBand(st.cf, st.tc, P) } };
   }
 
   /**
@@ -1072,6 +1091,6 @@
     validateImport: validateImport, staleDays: staleDays, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
-    makePlan: makePlan, checkInvariants: checkInvariants
+    makePlan: makePlan, planReasons: planReasons, checkInvariants: checkInvariants
   };
 });

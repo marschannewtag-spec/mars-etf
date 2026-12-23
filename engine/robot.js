@@ -898,7 +898,8 @@
         }
         p = d;
       }
-      if (d.r !== null) { held = next; next = d.r === 1; }
+      /* 當天缺價:沒有成交也沒有做決定,狀態不動 */
+      if (d.e != null) { held = next; if (d.r !== null) next = d.r === 1; }
     });
     [o.on, o.off].forEach(function (x) { x.e -= 1; x.b -= 1; });
     o.feeRate = o.fee / st.capital;

@@ -899,7 +899,8 @@ function initUI(){
   $("instBox").querySelectorAll("[data-del]").forEach(function(e){e.onclick=function(){
     const gone=INST[+e.dataset.del];
     /* 同一代碼(不分大小寫)還有另一列時,持股是那一列的,不可以跟著刪 */
-    const twin=INST.filter(function(i){return i!==gone&&EG.duplicates([i,gone]).length})[0];
+    const twins=INST.filter(function(i){return i!==gone&&EG.duplicates([i,gone]).length});
+    const twin=twins.filter(function(i){return i.id===gone.id})[0]||twins[0];
     const keep=!!twin&&(twin.id===gone.id||!(S.units[twin.id]>0)),held=keep?0:S.units[gone.id]||0;
     if(!confirm("刪除標的 "+(gone.id||"(空白)")+"?"+(held>0?"\n\n這一檔記錄著 "+fmt(held)+" 股，會一起刪掉。":"")))return;
     /* 持股必須一起刪:畫面是用 S.units[id]||0 畫的,殘留值會在同一代碼加回來時復活 */
@@ -1233,13 +1234,15 @@ async function applyPlan(plan,tag){
     toast("美元現金的台幣值超過計畫現金，請先至設定頁校正現金——本次未套用");
     log("一鍵套用中止("+tag+"):台幣現金會變負數，未寫入持倉");return;
   }
+  /* 套用前還沒問過的小額差額要帶到新快照 */
+  const since=EG.sinceLast(S.seen,engCtx()),carry=since&&S.peak>0?since.flow:0;
   /* 成本必須跟著計畫走(平均成本法),否則下個月的損益是錯的 */
   const nc=EG.costAfter(S.cost,S.units,plan,engCtx());
   for(const k in plan.units)S.units[k]=plan.units[k];
   for(const k in nc){if(nc[k]==null)delete S.cost[k];else S.cost[k]=nc[k]}
   S.cashTWD=c;
   /* 照單成交不是入出金:快照跟著換成下單後的樣子 */
-  S.seen=EG.snapshot(engCtx(),todayTPE(),S.seen&&S.seen.carry);
+  S.seen=EG.snapshot(engCtx(),todayTPE(),carry);
   const ok=save();
   initUI();toast(ok?"持倉紀錄已更新":"沒有存進瀏覽器，重新整理後會消失");log("一鍵套用:"+tag);
   await runCheck();
@@ -1250,13 +1253,22 @@ function askJump(blockers){
   const s=EG.sinceLast(S.seen,engCtx());
   if(!s||!s.jumps.length||blockers.length!==s.jumps.length)return;
   const j=s.jumps[0];
-  $("sugBox").insertAdjacentHTML("beforeend","<div style='display:flex;gap:10px;flex-wrap:wrap'><button class='sec' id='btnJumpOk'>"+esc(j.id)+" 沒有分割，是真的漲跌</button>"+(j.moved?"<button class='sec' id='btnJumpSplit'>"+esc(j.id)+" 有分割，股數已經改好</button>":"")+"</div>");
-  const done=function(split){return function(){
-    if(syncTabs())return;
-    S.seen=EG.answerJump(S.seen,j,split);
-    log("月檢:"+j.id+(split?" 有分割,股數已更新":" 沒有分割,是真的漲跌"));runCheck();
+  $("sugBox").insertAdjacentHTML("beforeend",(j.moved?"<div style='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px'><label for='jumpN'>分割前 1 股變成幾股（合併成一半填 0.5）</label><input id='jumpN' type='number' min='0' step='any' inputmode='decimal' style='width:96px' value='"+ +j.guess.toFixed(4)+"'><button id='btnJumpSplit'>"+esc(j.id)+" 有分割，股數已經改好</button></div>":"")
+    +"<div><button class='sec' id='btnJumpOk'>"+esc(j.id)+" 沒有分割，是真的漲跌</button></div>");
+  const was=JSON.stringify(S.seen),done=function(split){return function(){
+    const n=split?+$("jumpN").value:1;
+    if(!(n>0)||split&&n===1){toast("請填 1 股變成幾股，例如 1 拆 4 就填 4");return}
+    if(answered(was))return;
+    S.seen=EG.answerJump(S.seen,j,n);
+    log("月檢:"+j.id+(split?" 有分割,1 股變成 "+n+" 股":" 沒有分割,是真的漲跌"));runCheck();
   }};
   $("btnJumpOk").onclick=done(false);if(j.moved)$("btnJumpSplit").onclick=done(true);
+}
+/* 另一個分頁已經答過同一題:不可以再算一次,重新檢查就好 */
+function answered(was){
+  if(syncTabs())return true;
+  if(JSON.stringify(S.seen)===was)return false;
+  runCheck();return true;
 }
 /* 總值的變化有一塊不是漲跌造成的。是轉帳就平移最高點,是買賣就照算;
    只有本人知道是哪一種,答完才給建議。回傳 true 代表正在等答案 */
@@ -1267,8 +1279,8 @@ function askFlow(today){
   setVerdict("先確認一件事","和上次檢查（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
   $("sugBox").innerHTML="<div class='sug hold'>持股或現金還沒更新的話，先到「設定」改成和券商一樣，再按一次「執行月度檢查」。</div>"
     +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"（或更正記錯的數字）</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
-  const done=function(moved){return function(){
-    if(syncTabs())return;
+  const was=JSON.stringify(S.seen),done=function(moved){return function(){
+    if(answered(was))return;
     if(moved)S.peak=EG.peakAfterFlow(S.peak,s);
     S.seen=EG.snapshot(engCtx(),today);
     log("月檢:總值"+(inn?"多":"少")+" "+amt+" 元,"+(moved?"是轉帳,最高點同比例調整":"是買賣賺賠,最高點不動"));runCheck();

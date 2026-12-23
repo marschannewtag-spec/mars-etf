@@ -253,8 +253,9 @@
       var before = u0[id] || 0, after = plan.units[id];
       var c = (c0[id] == null || !Number.isFinite(+c0[id])) ? null : +c0[id];
       if (c === null && !(before === 0 && after > 0)) { out[id] = null; return; }
-      /* 從 0 股買進時成本就是這次的成交金額——這一檔的成本從此已知 */
-      if (c === null) c = 0;
+      /* 從 0 股買進時成本就是這次的成交金額——這一檔的成本從此已知。
+         手動改成 0 股時舊成本可能還留著,不可以加回來 */
+      if (before === 0) c = 0;
       if (after === before) { out[id] = c; return; }
       if (after < before) { out[id] = before > 0 ? c * (after / before) : 0; return; }
       var pt = byId[id] ? priceTWD(byId[id], ctx.prices, ctx.fx) : null;
@@ -527,7 +528,7 @@
   /**
    * @param seen 上次檢查的快照(snapshot)
    * @returns null(沒有快照可比)或
-   *   {d, jumps:[{id,from,to,moved}], gone:[已移出清單、只能用舊價估的代碼],
+   *   {d, jumps:[{id,from,to,moved,guess}], gone:[已移出清單、只能用舊價估的代碼],
    *    V0:沒人動過的話該有的總值, V1:現在的總值, flow:差額(含之前累計的), ask:要不要先問}
    */
   function sinceLast(seen, ctx) {
@@ -539,11 +540,10 @@
       if (p == null) { V0 += u0 * (was || 0); if (u0 > 0) gone.push(id); return; }
       var r = isPos(was) ? p / was : 1;
       if (u0 > 0 && (r <= JUMP_LO || r >= JUMP_HI)) {
-        /* 股數剛好是整數倍、市值也接得起來:已照分割更正,不是買賣也不是入出金。
-           其他情形分不出是分割還是真的漲跌加買賣,一律問本人 */
-        var k = r * u1 / u0, whole = u1 > 0 && (u1 % u0 === 0 || Math.floor(u0 / Math.round(u0 / u1)) === u1);
-        if (u1 !== u0 && whole && k > JUMP_LO && k < JUMP_HI) u0 = u1;
-        else if (u1 > 0) jumps.push({ id: id, from: was, to: p, moved: u1 !== u0 });
+        /* 光看價格和股數,分不出是分割、分割加買賣,還是真的漲跌加買賣,所以一律問本人。
+           guess 只是預填的分割倍數:股數接得上就用股數的比例,否則用價格的 */
+        var q = u1 / u0, whole = function (x) { return x >= 1 ? Math.round(x) : 1 / Math.round(1 / x); };
+        if (u1 > 0) jumps.push({ id: id, from: was, to: p, moved: u1 !== u0, guess: whole(r * q > 0.8 && r * q < 1.25 ? q : 1 / r) });
         else { V0 += u0 * was; return; }
       }
       V0 += u0 * p;
@@ -553,10 +553,10 @@
     return { d: seen.d, jumps: jumps, gone: gone, V0: V0, V1: V1, flow: flow, ask: V0 > 0 && V1 > 0 && Math.abs(flow) > FLOW_MIN * V0 };
   }
 
-  /** 本人回答了某一檔的價格跳動:split 代表真的分割過(股數已改好)。回傳新的快照 */
-  function answerJump(seen, j, split) {
-    var o = JSON.parse(JSON.stringify(seen)), n = j.to < j.from ? Math.round(j.from / j.to) : 1 / Math.round(j.to / j.from);
-    if (split) o.units[j.id] = Math.floor(o.units[j.id] * n);
+  /** 本人回答了某一檔的價格跳動。ratio 是 1 股變成幾股;沒有分割就是 1。回傳新的快照 */
+  function answerJump(seen, j, ratio) {
+    var o = JSON.parse(JSON.stringify(seen));
+    o.units[j.id] = Math.floor(o.units[j.id] * ratio + 1e-6);
     o.pt[j.id] = j.to;
     return o;
   }
@@ -1111,14 +1111,18 @@
       };
     });
 
-    /* 同一代碼的各列加總。只是又提到一次代碼(沒有股數也沒有市值)的不算一列;
-       有一列讀不齊就整檔標成需確認,不宣稱加總是對的 */
-    var byId = {};
+    /* 同一代碼的各列加總。股數和市值都讀到才算一列;讀不齊的可能是漏了一列,
+       也可能只是備註又提到代碼,所以不加進去,但整檔標成需確認 */
+    var byId = {}, full = function (x) { return x.units != null && x.value != null; };
     rows = rows.filter(function (r) {
       var f = byId[r.id];
       if (!f) { byId[r.id] = r; return true; }
-      if (r.units == null && r.value == null) return false;
-      if (f.units == null && f.value == null) { Object.keys(r).forEach(function (k) { f[k] = r[k]; }); return false; }
+      if (!full(r) || !full(f)) {
+        var part = [f, r].some(function (x) { return !full(x) && (x.units != null || x.value != null); });
+        if (!full(f) && (full(r) || f.units == null)) Object.keys(r).forEach(function (k) { f[k] = r[k]; });
+        if (part) f.sure = f.costSure = false;
+        return false;
+      }
       f.sure = f.sure && r.sure; f.costSure = f.costSure && r.costSure;
       f.units = (f.units || 0) + (r.units || 0); f.value = (f.value || 0) + (r.value || 0);
       f.cost = f.cost == null || r.cost == null ? null : f.cost + r.cost;

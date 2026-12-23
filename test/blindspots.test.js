@@ -73,7 +73,7 @@ describe("盲點 · 拿掉就沒人發現的保險", () => {
   });
   it("監控跑完,已恢復的狀態要寫進關閉清單", a => {
     const closes = env => monitor(JSON.stringify({ riskFlag: false }), env).res.closes.map(x => x.title);
-    a.deepStrictEqual(closes({ CONTRACT_FAILED: "0" }), ["上游資料契約檢查失敗", "引擎測試失敗,監控暫停", "監控執行失敗"]);
+    a.deepStrictEqual(closes({ CONTRACT_FAILED: "0" }), ["上游資料契約檢查失敗", "引擎測試失敗,監控暫停"]);
     a.ok(!closes({ CONTRACT_FAILED: "1" }).includes("上游資料契約檢查失敗"));
   });
 });
@@ -126,6 +126,7 @@ describe("盲點 · 標的清單改壞時不給建議", () => {
   });
   it("只差大小寫的重複列:刪哪一列,持股都留在剩下的那一列", a => {
     const x = del(["A", "a"], 0, true); a.strictEqual(x.S.units.a, 5000); a.strictEqual(x.S.units.A, undefined); a.strictEqual(x.S.cost.a, 1);
+    const z = del(["A", "a", "A"], 0, true); a.strictEqual(z.S.units.A, 5000, "還有一列完全相同的");
     const y = del(["A", "a"], 1, true); a.strictEqual(y.S.units.A, 5000);
   });
   it("刪除有持股的標的:先講會刪掉幾股;取消就什麼都不動", a => {
@@ -167,13 +168,14 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     a.strictEqual(since({ units: { A: 4000, B: 4000 }, cashTWD: 1.95e5 }).ask, false, "手續費等級的差額不問");
   });
   it("買了股票卻忘了扣現金:要問", a => a.strictEqual(since({ units: { A: 6000, B: 3000 } }).ask, true));
-  it("分割而股數沒改:擋下;改好股數就放行,而且不會誤認成入金", a => {
+  it("分割而股數沒改:擋下;改好股數並說出 1 拆 4 才放行,而且不會誤認成入金", a => {
     const px = { A: 25, B: 100 };
-    a.deepStrictEqual(since({ prices: px }).jumps, [{ id: "A", from: 100, to: 25, moved: false }]);
+    a.deepStrictEqual(since({ prices: px }).jumps, [{ id: "A", from: 100, to: 25, moved: false, guess: 4 }]);
     a.match(E.gateReasons(ctxOf({ prices: px, seen }), sig(), TODAY).join(), /A 的價格和上次檢查\(2026-11-25\)差太多:100 → 25/);
     const fixed = { prices: px, units: { A: 20000, B: 3000 }, seen };
+    const j = since(fixed).jumps[0]; a.strictEqual(j.guess, 4); fixed.seen = E.answerJump(seen, j, 4);
     a.deepStrictEqual(E.gateReasons(ctxOf(fixed), sig(), TODAY), []);
-    a.strictEqual(since(fixed).ask, false); a.strictEqual(since(fixed).flow, 0);
+    const d = E.sinceLast(fixed.seen, ctxOf(fixed)); a.strictEqual(d.ask, false); a.strictEqual(d.flow, 0);
   });
   it("反分割(併股)同樣擋下;一般大跌四成不擋", a => {
     a.strictEqual(since({ prices: { A: 500, B: 100 } }).jumps.length, 1);
@@ -185,17 +187,17 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   });
   it("分割後只多買 10 股:股數不是整數倍,一樣要擋下", a => {
     const r = since({ prices: { A: 25, B: 100 }, units: { A: 5010, B: 3000 } });
-    a.deepStrictEqual(r.jumps, [{ id: "A", from: 100, to: 25, moved: true }]);
+    a.deepStrictEqual(r.jumps, [{ id: "A", from: 100, to: 25, moved: true, guess: 4 }]);
   });
   it("分割(1 拆 4)又賣掉一部分轉走:回答有分割之後,轉走的錢仍要問", a => {
     const now = { prices: { A: 25, B: 100 }, units: { A: 12500, B: 3000 } }, j = since(now).jumps[0];
-    const s = E.answerJump(seen, j, true), r = E.sinceLast(s, ctxOf(now));
+    const s = E.answerJump(seen, j, j.guess), r = E.sinceLast(s, ctxOf(now));
     a.deepStrictEqual(r.jumps, []); a.strictEqual(r.flow, -187500); a.strictEqual(r.ask, true);
     a.strictEqual(seen.units.A, 5000, "原本的快照不可被改動");
   });
   it("沒有分割、真的腰斬又用帳戶現金加碼:回答之後不可生出假的轉帳", a => {
     const now = { prices: { A: 50, B: 100 }, units: { A: 6000, B: 3000 }, cashTWD: 1.5e5 }, j = since(now).jumps[0];
-    a.strictEqual(E.sinceLast(E.answerJump(seen, j, false), ctxOf(now)).flow, 0);
+    a.strictEqual(E.sinceLast(E.answerJump(seen, j, 1), ctxOf(now)).flow, 0);
   });
   it("每月 1.6% 的提領:單次不到門檻,累計超過就要問,而且最高點補足全部", a => {
     let s = seen, cash = 2e5, asked = 0;
@@ -205,6 +207,19 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
       s = E.snapshot(ctxOf({ cashTWD: cash }), TODAY, r.flow);
     }
     a.strictEqual(asked, 2);
+  });
+  it("分割當月又跌 15%:倍數照股數推成 4,不是 5;整張加減也一律要問", a => {
+    const now = { prices: { A: 21.25, B: 100 }, units: { A: 20010, B: 3000 }, cashTWD: 2e5 - 212.5 }, j = since(now).jumps[0];
+    a.strictEqual(j.guess, 4); a.ok(Math.abs(E.sinceLast(E.answerJump(seen, j, 4), ctxOf(now)).flow) < 1e-6);
+    a.strictEqual(since({ prices: { A: 25, B: 100 }, units: { A: 15000, B: 3000 } }).jumps.length, 1, "分割後賣 5 張");
+    a.strictEqual(since({ prices: { A: 50, B: 100 }, units: { A: 10000, B: 3000 } }).jumps.length, 1, "腰斬後買 5 張");
+    a.strictEqual(since({ prices: { A: 200, B: 100 }, units: { A: 2500, B: 3000 } }).jumps[0].guess, 0.5, "兩股併一股");
+  });
+  it("手動改成 0 股之後再買回:舊成本不可加回來", a =>
+    a.deepStrictEqual(E.costAfter({ A: 200000 }, { A: 0 }, { units: { A: 1000 } }, ctxOf()), { A: 100000 }));
+  it("備註又提到代碼:不可把市值加進股數", a => {
+    const p = t => E.parseBrokerPaste(t, [INST[0]], { A: 200 }, 33); const g = t => (p(t).rows || p(t))[0];
+    const x = g("甲 1,000 現股 A 200,000 -4.76% 備註 A"); a.strictEqual(x.units, 1000); a.strictEqual(x.value, 200000); a.strictEqual(x.sure, false);
   });
   it("同一頁不可以一邊說最新收盤、一邊說過期", a =>
     a.ok(E.openDaysBehind(sig({ asof: { spx: "2026-12-22", vix: "2026-11-20" } }), TODAY) > 20));
@@ -247,6 +262,18 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
     a.match(c.big, /本月要下/);
   });
+  it("月檢:另一個分頁已經答過,最高點不可再調一次", async a => {
+    const c = month({ units: { A: 5000, B: 3000 }, cashTWD: 7e5, seen });
+    await c.runCheck(); const old = c.nodes.btnFlowYes.onclick; old(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.S.peak, 1.5e6); old(); await new Promise(r => setTimeout(r, 5)); a.strictEqual(c.S.peak, 1.5e6);
+  });
+  it("月檢:有分割又有買賣,照本人填的倍數換算", async a => {
+    const c = month({ units: { A: 12500, B: 3000 }, seen }, { A: 25, B: 100 });
+    await c.runCheck(); a.match(c.nodes.sugBox.innerHTML, /value='4'/);
+    c.$("jumpN").value = "1"; c.nodes.btnJumpSplit.onclick(); a.strictEqual(c.S.seen.units.A, 5000, "填 1 等於沒分割,不接受");
+    c.nodes.jumpN.value = "4"; c.nodes.btnJumpSplit.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.S.seen.units.A, 20000); a.strictEqual(c.big, "先確認一件事"); a.match(c.sub, /少了約 187500 元/);
+  });
   it("月檢:沒問的小額差額有留在存檔裡;問過之後歸零", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, cashTWD: 184000, seen });
     await c.runCheck(); a.notStrictEqual(c.big, "先確認一件事"); a.strictEqual(c.S.seen.carry, -16000);
@@ -282,6 +309,11 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     a.deepStrictEqual(Object.assign({}, c.S.units), { A: 5000, B: 3000 });
     a.strictEqual(c.S.cashTWD, 2e5); a.strictEqual(c.S.cost.A, 50000); a.strictEqual(c.S.cost.B, 255000);
     a.strictEqual(c.big, "本月無動作");
+  });
+  it("一鍵套用:套用前沒問過的小額差額要留到下個月", async a => {
+    const c = month({ units: { A: 6500, B: 500 }, cashTWD: 3e5 }); await c.runCheck();
+    c.S.seen.carry = 0; c.S.cashTWD = 284000; c.nodes.btnApply.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.S.seen.carry, 0 - 16000);
   });
   it("一鍵套用:美元現金超過計畫現金時整筆不寫入", async a => {
     const c = month({ units: { A: 6500, B: 500 }, cashTWD: 3e5 });
@@ -412,6 +444,8 @@ describe("盲點 · 監控自己的可靠度", () => {
     a.ok(!/\.alerts\[0\]/.test(wf.replace(/^\s*#.*$/gm, ""))); a.match(wf, /\.alerts\[\$k\]\.title/);
     a.match(wf, /if: failure\(\) && steps\.selftest\.outcome != 'failure'/);
     M.WORKFLOW_TITLES.forEach(t => a.ok(wf.includes('TITLE="' + t + '"'), "標題要一致才關得掉:" + t));
+    const last = wf.indexOf("if: success() && !inputs.drill"); a.ok(last > wf.indexOf("git push"), "推送成功之後才算恢復");
+    a.match(wf.slice(last), /監控執行失敗[\s\S]*gh issue close/);
   });
   it("Worker 偶爾回 502:重試後照常完成;一直失敗才通知", async a => {
     const http = require("http"), { spawn } = require("child_process");
@@ -435,6 +469,8 @@ describe("盲點 · 機器人的攻防統計", () => {
     const s = require("../engine/robot.js").stats({ capital: 100, trades: [], days: [
       day("1", 0, 100, 100), day("2", 0, 110, 100), day("3", 1, 110, 100), day("4", 1, 99, 90), day("5", 1, 99, 45), day("6", 0, 99, 45), day("7", 0, 99, 90), day("8", 0, 198, 90)] });
     a.ok(Math.abs(s.on.e - (1.1 * 0.9 * 2 - 1)) < 1e-9, "第 4 天還是滿倉,跌 10% 要算進攻期:" + s.on.e);
+    const t = require("../engine/robot.js").stats({ capital: 100, trades: [], days: [day("1", 0, 100, 100), day("2", 0, 100, 100), day("3", 1, 100, 100), day("4", null, 100, 100), day("5", 1, 90, 80)] });
+    a.strictEqual(t.off.n, 1, "燈號缺一天,但前一天的單已經成交"); a.ok(Math.abs(t.off.e + 0.1) < 1e-9);
     a.strictEqual(s.on.n, 4); a.strictEqual(s.off.n, 3); a.strictEqual(s.off.e, 0); a.ok(Math.abs(s.off.b) < 1e-9);
   });
 });

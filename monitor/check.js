@@ -46,8 +46,9 @@ const STATUS = {
   fx: "USD/TWD 匯率無法取得",
   "contract-test": "上游資料契約檢查失敗"
 };
-/* 這兩則由 workflow 直接開。跑得到這支程式,就代表引擎測試通過了 */
-const WORKFLOW_TITLES = ["引擎測試失敗,監控暫停", "監控執行失敗"];
+/* 這則由 workflow 直接開。跑得到這支程式,就代表引擎測試通過了。
+   「監控執行失敗」不在這裡關:後面的通知與推送還沒跑,由 workflow 最後一步關 */
+const WORKFLOW_TITLES = ["引擎測試失敗,監控暫停"];
 
 /** 台北時間(UTC+8)的 YYYY-MM-DD HH:mm */
 function taipeiNow() {

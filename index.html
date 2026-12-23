@@ -1243,15 +1243,14 @@ async function applyPlan(plan,tag){
   for(const k in nc){if(nc[k]==null)delete S.cost[k];else S.cost[k]=nc[k]}
   S.cashTWD=c;
   /* 照單成交不是入出金:快照跟著換成下單後的樣子 */
-  const prev=S.seen&&S.seen.d===todayTPE()&&S.seen.prev;
-  S.seen=EG.snapshot(engCtx(),todayTPE(),carry);if(prev)S.seen.prev=prev;
+  S.seen=EG.snapshot(engCtx(),todayTPE(),carry);
   const ok=save();
   initUI();toast(ok?"持倉紀錄已更新":"沒有存進瀏覽器，重新整理後會消失");log("一鍵套用:"+tag);
   await runCheck();
 }
 /* 價格差很多:多半是分割。真的是漲跌的話,由本人逐檔說了才放行。
    還有別的問題沒過時不問:那時的報價可能也是錯的 */
-function askJump(blockers){
+function askJump(blockers,next){
   const s=EG.sinceLast(S.seen,engCtx());
   if(!s||!s.jumps.length||blockers.length!==s.jumps.length)return;
   const j=s.jumps[0];
@@ -1261,36 +1260,36 @@ function askJump(blockers){
   const was=JSON.stringify(S.seen),done=function(split){return function(){
     const n=split?+$("jumpN").value:1;
     if(!(n>0&&n<=1000)||split&&n===1){toast("請填 1 股變成幾股，例如 1 拆 4 就填 4");return}
-    if(answered(was))return;
+    if(answered(was,next))return;
     S.seen=EG.answerJump(S.seen,j,n);
-    log("月檢:"+j.id+(split?" 有分割,1 股變成 "+n+" 股":" 沒有分割,是真的漲跌"));runCheck();
+    log("月檢:"+j.id+(split?" 有分割,1 股變成 "+n+" 股":" 沒有分割,是真的漲跌"));next();
   }};
   $("btnJumpOk").onclick=done(false);if(j.moved)$("btnJumpSplit").onclick=done(true);
 }
-function undoToday(){
-  const b=EG.undoToday(S.seen,engCtx(),todayTPE());
-  if(b){S.peak=b.peak;S.tierTc=b.tierTc}
+function undoCheck(){
+  const b=EG.undoCheck(S.seen,engCtx(),todayTPE());
+  if(b){S.peak=b.peak;S.tierTc=b.tierTc;if(b.seen)S.seen=b.seen;else delete S.seen}
 }
 /* 另一個分頁已經答過同一題:不可以再算一次,重新檢查就好 */
-function answered(was){
+function answered(was,next){
   if(syncTabs())return true;
   if(JSON.stringify(S.seen)===was)return false;
-  runCheck();return true;
+  next();return true;
 }
 /* 總值的變化有一塊不是漲跌造成的。是轉帳就平移最高點,是買賣就照算;
    只有本人知道是哪一種,答完才給建議。回傳 true 代表正在等答案 */
-function askFlow(today){
+function askFlow(today,next){
   const s=EG.sinceLast(S.seen,engCtx());
   if(!s||!s.ask||!(S.peak>0))return false;
   const inn=s.flow>0,amt=fmt(Math.abs(s.flow));
-  setVerdict("先確認一件事","和上次檢查（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
+  setVerdict("先確認一件事","和上次檢查（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元"+(S.seen.carry?"（含前幾次累計的小額差額）":"")+"。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
   $("sugBox").innerHTML="<div class='sug hold'>持股或現金還沒更新的話，先到「設定」改成和券商一樣，再按一次「執行月度檢查」。</div>"
     +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"（或更正記錯的數字）</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
   const was=JSON.stringify(S.seen),done=function(moved){return function(){
-    if(answered(was))return;
+    if(answered(was,next))return;
+    S.seen=EG.record(S,engCtx(),today);
     if(moved)S.peak=EG.peakAfterFlow(S.peak,s);
-    S.seen=EG.snapshot(engCtx(),today);S.seen.prev={peak:S.peak,tierTc:S.tierTc};
-    log("月檢:總值"+(inn?"多":"少")+" "+amt+" 元,"+(moved?"是轉帳,最高點同比例調整":"是買賣賺賠,最高點不動"));runCheck();
+    log("月檢:總值"+(inn?"多":"少")+" "+amt+" 元,"+(moved?"是轉帳,最高點同比例調整":"是買賣賺賠,最高點不動"));next();
   }};
   $("btnFlowYes").onclick=done(true);$("btnFlowNo").onclick=done(false);
   log("月檢:等待確認是不是轉帳("+(inn?"多":"少")+" "+amt+" 元)");
@@ -1312,16 +1311,17 @@ async function runCheck(){
     /* 閘門是規格的一部分(任一觸發即中止且不推進狀態),所以住在引擎裡有測試守著。
        本檔只負責跳脫與排版——標的代碼可由匯入檔控制,整句都要跳脫。 */
     const today=todayTPE();
+    undoCheck();
     const blockers=EG.gateReasons(engCtx(),Q.sig,today);
     if(blockers.length){
       render(false);
       setVerdict("本月不下單","下面這幾道沒過。資料不完整時不猜，也不更新最高點與分層狀態。","warn");
       $("sugBox").innerHTML=blockers.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
-      askJump(blockers);
+      askJump(blockers,runCheck);
       log("月檢中止:"+blockers.join(" / "));return;
     }
-    if(S.seen){undoToday();render(false);if(askFlow(today))return}
-    const prev=S.seen&&S.seen.d===today&&S.seen.prev||{peak:S.peak,tierTc:S.tierTc};
+    if(S.seen){render(false);if(askFlow(today,runCheck))return}
+    const before={peak:S.peak,tierTc:S.tierTc,seen:S.seen};
     const st=render(true);
     /* 一毛錢都沒有的時候 makePlan 會回「整數化後無需交易」——技術上沒錯,
        但對第一次打開的人是死路:沒說少了什麼,也沒說去哪補。開機那條路
@@ -1333,7 +1333,7 @@ async function runCheck(){
     }
     /* 沒問的小額差額留著累計 */
     const since=EG.sinceLast(S.seen,engCtx());
-    S.seen=EG.snapshot(engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);S.seen.prev=prev;
+    S.seen=EG.record(before,engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);
     const plan=makePlan(st);
     let html="";
     if(plan.hold){
@@ -1379,27 +1379,28 @@ $("btnAuto").onclick=async function(){
         sigErr?"無法確認風險狀態，自動分配中止。":"風險期只減不加，這時不做重新分配。現金還不到 "+P.DEF*100+"% 的話，請按「執行月度檢查」看要減多少。","bad");
       $("sugBox").innerHTML="<div class='sug block'>"+(sigErr
         ?"市場訊號無效:"+esc(sigErr)+"——無法確認風險狀態，自動分配中止。"
-        :"風險旗標亮著。規格:風險期凍結投入——自動分配暫停，等旗標熄滅再來。")+"</div>";
+        :"風險旗標亮著。規格:風險期凍結投入——自動分配暫停。")+"</div>";
       go("today");
       log(sigErr?("自動分配中止:"+sigErr):"自動分配被風險閘門擋下");
       $("btnAuto").disabled=false;return;
     }
     /* 和月檢同一道閘門:缺價、匯率無效、市場資料過期都不可以產生訂單 */
+    const again=function(){return $("btnAuto").onclick()};
+    if(S.seen)undoCheck();
     const blockers=EG.gateReasons(engCtx(),Q.sig,todayTPE());
     if(blockers.length){
       setVerdict("暫不分配","下面這幾道沒過。資料不完整時不猜，沒有更動任何紀錄。","warn");
       $("sugBox").innerHTML=blockers.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
-      if(S.seen)askJump(blockers);
+      if(S.seen)askJump(blockers,again);
       go("today");log("自動分配中止:"+blockers.join(" / "));$("btnAuto").disabled=false;return;
     }
     /* 套用之後快照會換新,所以沒確認過的轉帳要在這裡先問,不能從這條路繞過去 */
-    if(S.seen)undoToday();
-    if(S.seen&&askFlow(todayTPE())){go("today");$("btnAuto").disabled=false;return}
+    if(S.seen&&askFlow(todayTPE(),again)){go("today");$("btnAuto").disabled=false;return}
     const cap=capNow();
     if(cap.v==null){toast(cap.why);$("btnAuto").disabled=false;return}
     const capTWD=cap.v;
     /* 現金目標和月檢用同一個:大跌後已經降到 10% 時,不可以在這裡又叫人賣回 20% */
-    const tc=Number.isFinite(S.tierTc)?S.tierTc:P.BASE;
+    const tc=EG.advanceTier(capTWD,{peak:S.peak||0,tierTc:Number.isFinite(S.tierTc)?S.tierTc:P.BASE}).tierTc;
     const plan0={kind:"auto",units:{},cash:0,orders:[]};let spend=0;
     let orders="",same=true;
     for(const i of LIVE()){const pt=pxTWD(i);
@@ -1566,6 +1567,8 @@ async function parsePaste(){
     +(r.unknown.length?"<div class='sug block'>貼上的資料裡有設定頁沒有的代碼:"
       +esc(r.unknown.join("、"))+"。這幾檔不會算進總值，各檔權重與再平衡訂單都會跟著偏。"
       +"要納入就到上面的「標的配置」新增代碼並給它目標權重;不納入就忽略這句。</div>":"")
+    +"<label for='pasteCash' style='display:block;margin-top:14px'>現在的現金 TWD(萬)，請照實際餘額改（12 萬就填 12）</label>"
+    +"<input id='pasteCash' type='number' min='0' step='any' inputmode='decimal' value='"+((S.cashTWD||0)/1e4).toFixed(1)+"'>"
     +"<div style='margin-top:14px'><button id='btnPasteApply'>確認無誤，套用</button></div>";
   const box=document.querySelector(".prevBox");if(box)$("prevHint").hidden=box.scrollWidth<=box.clientWidth;
   $("btnPasteApply").onclick=applyParsed;
@@ -1728,6 +1731,10 @@ $("pasteBox").addEventListener("drop",function(e){
 });
 async function applyParsed(){
   if(!PARSED||!PARSED.length)return;
+  /* 股數換了現金沒換,總值就是錯的:兩個一起改完才檢查 */
+  const cash=$("pasteCash").value.trim();
+  if(!(cash!==""&&+cash>=0)){toast("請先填台幣現金，沒有就填 0");return}
+  S.cashTWD=Math.round(+cash*10)*1000;
   PARSED.forEach(function(x){
     S.units[x.id]=Math.max(0,Math.floor(x.units));
     if(x.cost!=null)S.cost[x.id]=Math.max(0,Math.round(x.cost));
@@ -1755,8 +1762,8 @@ async function applyParsed(){
     $("sugBox").insertAdjacentHTML("afterbegin",
       "<div class='sug block'>剛才有 "+nz+" 檔歸零，組合總值跟著掉了,"
       +"目前距最高點 "+$("heroDd").textContent+"。<b>那不一定是市場下跌。</b>"
-      +"如果那幾檔是賣掉的、錢還在帳戶裡，請到設定頁的「手動校正」把現金填上;"
-      +"錢已經轉出去了，等月檢問「這筆錢是轉出去的嗎」時答「是」；沒有問的話，到「備份與進階」按「重設峰值 / 分層」。"
+      +"如果那幾檔是賣掉的、錢還在帳戶裡，剛才填的現金要包含那筆錢，漏了就到設定頁的「手動校正」改;"
+      +"錢已經轉出去、月檢卻沒有問你的話，到「備份與進階」按「重設峰值 / 分層」。"
       +"兩件都不做的話,App 會把這段當成回撤，並據此建議分批加碼。</div>");
   }
 }

@@ -450,6 +450,8 @@
   function oldestAsof(s) {
     var a = s && s.asof;
     if (!a) return null;
+    /* S&P 500 的日期壞掉時照實回傳,讓過期檢查擋下,不可以拿 VIX 的蓋過去 */
+    if (!Number.isFinite(Date.parse(a.spx))) return a.spx;
     return a.vix != null && !(Date.parse(a.vix) >= Date.parse(a.spx)) ? a.vix : a.spx;
   }
 
@@ -505,6 +507,7 @@
 
      這幾個數字不是策略參數,只決定「要不要先問一聲」,所以不放進 PARAMS。 */
   var JUMP_LO = 0.55, JUMP_HI = 1.8; /* 股數沒變而價格差到這個倍數:先當成分割問清楚 */
+  var UNDO_DAYS = 3, UNDO_MIN = 0.005; /* 三天內改正持股,總值差超過 0.5% 就退回檢查之前重算 */
   var FLOW_MIN = 0.02;               /* 差額超過總值 2% 才問;手續費與成交價差遠小於此 */
 
   /** @param carry 還沒問過的小額差額。每月 1.6% 的進出單次都不到門檻,要累計起來才看得到 */
@@ -522,7 +525,9 @@
   function seenOk(s) {
     var nums = function (x) { return !!x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).every(function (k) { return Number.isFinite(x[k]) && x[k] >= 0; }); };
     return !!s && typeof s === "object" && /^\d{4}-\d\d-\d\d$/.test(s.d) && nums(s.units) && nums(s.pt)
-      && nums({ a: s.cashTWD, b: s.cashUSD }) && (s.carry == null || Number.isFinite(s.carry));
+      && nums({ a: s.cashTWD, b: s.cashUSD }) && (s.carry == null || Number.isFinite(s.carry))
+      && (s.prev == null || nums({ a: s.prev.peak, b: s.prev.tierTc }) && s.prev.tierTc <= 1
+        && /^\d{4}-\d\d-\d\d$/.test(s.prev.d) && (s.prev.seen == null || seenOk(s.prev.seen)));
   }
 
   /**
@@ -554,15 +559,31 @@
   }
 
   /**
-   * 打開網頁會先用還沒更新的持股自動檢查一次。同一天稍後改了股數或現金,
-   * 那次算出的最高點與分層就是錯的:回傳改動前的值讓呼叫端還原,不必還原時回 null。
+   * 記下這次檢查,連同檢查之前的樣子(prev),改正持股時才退得回去。
+   * @param before 檢查前的 {peak, tierTc, seen};三天內的檢查沿用同一個起點
    */
-  function undoToday(seen, ctx, today) {
-    if (!seenOk(seen) || seen.d !== today || !seen.prev || !Number.isFinite(seen.prev.peak) || !Number.isFinite(seen.prev.tierTc)) return null;
-    var u = ctx.units || {}, ids = Object.keys(seen.units).concat(Object.keys(u));
-    var same = seen.cashTWD === (ctx.cashTWD || 0) && seen.cashUSD === (ctx.cashUSD || 0)
-      && ids.every(function (k) { return (seen.units[k] || 0) === (u[k] || 0); });
-    return same ? null : seen.prev;
+  function record(before, ctx, day, carry) {
+    var o = snapshot(ctx, day, carry), s = seenOk(before.seen) ? JSON.parse(JSON.stringify(before.seen)) : null, p = s && s.prev;
+    if (s) delete s.prev;
+    o.prev = p && (Date.parse(day) - Date.parse(p.d)) / 864e5 <= UNDO_DAYS ? p
+      : { d: day, peak: before.peak || 0, tierTc: before.tierTc, seen: s };
+    return o;
+  }
+
+  /**
+   * 打開網頁會先用還沒更新的持股自動檢查一次。之後改了股數或現金,那次算出的
+   * 最高點、分層與轉帳的回答就是錯的:回傳檢查前的 {peak, tierTc, seen} 讓呼叫端退回去重算。
+   * 照當時的價格算總值沒變(只是買賣)就不必退,回 null。
+   */
+  function undoCheck(seen, ctx, today) {
+    if (!seenOk(seen) || !seen.prev || (Date.parse(today) - Date.parse(seen.prev.d)) / 864e5 > UNDO_DAYS) return null;
+    var pt = {};
+    live(ctx.inst).forEach(function (i) { pt[i.id] = priceTWD(i, ctx.prices, ctx.fx); });
+    var worth = function (u, twd, usd) {
+      return Object.keys(u || {}).reduce(function (n, k) { return n + u[k] * (seen.pt[k] || pt[k] || 0); }, (twd || 0) + (usd || 0) * (isPos(ctx.fx) ? ctx.fx : 0));
+    };
+    var was = worth(seen.units, seen.cashTWD, seen.cashUSD), now = worth(ctx.units, ctx.cashTWD, ctx.cashUSD);
+    return Math.abs(now - was) > UNDO_MIN * was ? seen.prev : null;
   }
 
   /** 本人回答了某一檔的價格跳動。ratio 是 1 股變成幾股;沒有分割就是 1。回傳新的快照 */
@@ -1287,7 +1308,7 @@
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
     validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
-    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, undoToday: undoToday, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
+    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, record: record, undoCheck: undoCheck, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

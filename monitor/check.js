@@ -380,7 +380,8 @@ async function main() {
   if (alive) alerts.push(alive);
 
   /* 演練不改變任何 Issue 的狀態 */
-  if (!DRILL) closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0"));
+  if (DRILL) closes.length = 0;
+  else closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0"));
 
   const result = {
     at: obs.at,

@@ -87,7 +87,7 @@ function el(o) {
 function page(extra) {
   const nodes = {}, said = [], $ = id => nodes[id] || (nodes[id] = el());
   return vm.createContext(Object.assign({ $, nodes, EG: E, P, fin: E.isPos, todayTPE: () => TODAY, esc: String, fmt: String, said, logs: [],
-    toast(m) { said.push(m); }, log() {}, setTimeout, clearTimeout, console, dropPlan() {}, render() {}, save: () => true, syncTabs() {} }, extra));
+    toast(m) { said.push(m); }, log() {}, setTimeout, clearTimeout, console, dropPlan() {}, render() {}, save: () => true, syncTabs() {}, setVerdict() {} }, extra));
 }
 
 describe("盲點 · 標的清單改壞時不給建議", () => {
@@ -278,5 +278,95 @@ describe("盲點 · 庫存、扳機、自動分配、歸零", () => {
     c.nodes.btnAuto.onclick.call(c.nodes.btnAuto); await new Promise(r => setTimeout(r, 5));
     const m = /約 ([\d.]+)%/.exec(c.nodes.sugBox.innerHTML);
     a.ok(m && Math.abs(+m[1] - 10) < 0.5, "目標現金 " + (m && m[1]));
+  });
+});
+
+describe("盲點 · 資料不見之前要先說", () => {
+  it("從沒備份、超過 35 天:提醒;最近備份過:安靜", a => {
+    a.strictEqual(E.backupDue(undefined, TODAY), 0); a.strictEqual(E.backupDue("壞掉", TODAY), 0);
+    a.strictEqual(E.backupDue("2026-11-18", TODAY), null); a.strictEqual(E.backupDue("2026-11-17", TODAY), 36);
+  });
+  it("今日頁:有持倉而且該備份才顯示;匯出後記下日期就消失", a => {
+    const S = { units: { A: 1 }, log: [] };
+    const c = page({ S, LIVE: () => INST, URL: { createObjectURL: () => "", revokeObjectURL() {} }, Blob: function (x) { c.file = x[0]; }, navigator: {},
+      document: { createElement: () => (c.link = { click() {} }) } });
+    vm.runInContext(cut("function showEmpty(){", "/* 00653L 的出場條件現在") + cut("/* 請瀏覽器不要自動清掉", '$("btnImport").onclick'), c);
+    c.showEmpty(); a.strictEqual(c.nodes.bakNote.hidden, false); a.match(c.nodes.bakText.textContent, /還沒有備份過/);
+    c.nodes.btnBak.onclick();
+    a.strictEqual(c.nodes.bakNote.hidden, true); a.strictEqual(JSON.parse(c.file).backupOn, TODAY); a.strictEqual(c.link.download, "etf2x-" + TODAY + ".json");
+    c.nodes.btnCheck.on.click(); // 瀏覽器不支援持久儲存時不可丟例外
+    S.units = {}; delete S.backupOn; c.showEmpty(); a.strictEqual(c.nodes.bakNote.hidden, true, "沒有持倉就不必提醒");
+  });
+  it("欄位內容瀏覽器看不懂時放回原值,不可變成 0;清空仍然是 0", a => {
+    const bad = v => ({ value: "", validity: { badInput: v } }), u = el(Object.assign({ dataset: { u: "A" } }, bad(true)));
+    u.dataset = { u: "A" };
+    const c = page({ S: { units: { A: 5000 }, cashTWD: 2e5, cashUSD: 7 }, document: { querySelectorAll: () => [u] } });
+    c.nodes.cashTWD = el(bad(true)); c.nodes.cashUSD = el(bad(true));
+    vm.runInContext(cut("function readUI(){", "async function j(p)"), c); c.readUI();
+    a.deepStrictEqual([c.S.units.A, c.S.cashTWD, c.S.cashUSD, u.value, c.nodes.cashTWD.value], [5000, 2e5, 7, 5000, "20.0"]);
+    a.ok(c.said.length);
+    u.value = ""; u.validity.badInput = false; c.readUI(); a.strictEqual(c.S.units.A, 0);
+  });
+  it("監控停了網頁要講;週末與延到隔天不算", a => {
+    a.strictEqual(E.monitorLag("2026-12-19 05:00", "2026-12-22"), 0); a.strictEqual(E.monitorLag("2026-12-19 05:00", "2026-12-23"), 0);
+    a.strictEqual(E.monitorLag("2026-12-18 23:04", "2026-12-23"), 5); a.strictEqual(E.monitorLag(undefined, TODAY), 0);
+    const seen = [], node = () => { const n = el(); seen.push(n); return n; };
+    const c = page({ marketLoadState: "ready", Q: { sig: sig(), hb: { checkedAt: "2026-10-01 16:20" } }, engCtx: () => ctxOf(), sigBad: E.validateSignal, document: { createElement: node } });
+    vm.runInContext(cut("function renderHealth(){", '$("btnPrivacy").onclick'), c); c.renderHealth();
+    a.ok(seen.some(n => /已經 83 天沒有更新/.test(n.textContent) && n.className === "wn"), seen.map(n => n.textContent).join("|"));
+  });
+  it("截圖辨識的外部程式要有完整性指紋,而且版本釘死", a => {
+    a.match(html, /const TESS_SRC="https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js@\d+\.\d+\.\d+\//);
+    a.match(html, /const TESS_SRI="sha384-[A-Za-z0-9+/]{64}"/);
+    const made = {}, c = page({ window: {}, tessLoading: null, document: { createElement: () => made, head: { appendChild() {} } } });
+    vm.runInContext(cut("const TESS_SRC=", "/* 預設的自動分頁") + cut("function loadTesseract(){", "/* 券商 App 幾乎都是"), c); c.loadTesseract();
+    a.match(made.integrity, /^sha384-/); a.strictEqual(made.crossOrigin, "anonymous");
+  });
+  it("機器人頁的欄位變更不可以傳到外層,否則會寫回真實持倉", a => {
+    const robot = html.slice(html.indexOf("/* ── 模擬機器人:只負責畫面"));
+    a.match(robot, /\n\s*\$\("view-robot"\)\.addEventListener\("change",function\(e\)\{e\.stopPropagation\(\)\}\);/);
+  });
+});
+
+describe("盲點 · 監控自己的可靠度", () => {
+  const M = require("../monitor/check.js"), wf = fs.readFileSync(path.join(ROOT, ".github/workflows/daily-monitor.yml"), "utf8").replace(/\r\n/g, "\n");
+  const titles = (levels, ok) => M.recovered(levels.map(level => ({ level })), ok).map(x => x.title);
+  it("恢復後自動關閉;沒有檢查到的不可以當成恢復", a => {
+    a.deepStrictEqual(titles([], true), Object.values(M.STATUS).concat(M.WORKFLOW_TITLES));
+    a.deepStrictEqual(titles(["down"], false), M.WORKFLOW_TITLES, "抓不到資料時什麼都不知道");
+    a.deepStrictEqual(titles(["contract"], false), [M.STATUS.down].concat(M.WORKFLOW_TITLES));
+    a.ok(!titles(["stale", "risk-on"], true).includes(M.STATUS.stale)); a.ok(!titles([], false).includes(M.STATUS["contract-test"]));
+    a.ok(!titles([], true).some(t => /風險期|扳機|存活/.test(t)), "市場事件不歸這裡管");
+  });
+  it("週五那班延到週六凌晨才跑,仍算週五;週六手動跑也算上一班", a => {
+    a.strictEqual(M.slotDay(new Date("2026-12-12T01:35:00Z")), "2026-12-11");
+    a.strictEqual(M.slotDay(new Date("2026-12-11T01:38:00Z")), "2026-12-10", "週四那班不可冒充週五");
+    a.strictEqual(M.slotDay(new Date("2026-12-14T08:17:00Z")), "2026-12-14"); a.strictEqual(M.slotDay(new Date("2026-12-14T08:16:00Z")), "2026-12-11");
+    const [, m, h] = /- cron: "(\d+) (\d+) \* \* 1-5"/.exec(wf);
+    a.deepStrictEqual(M.SLOT_UTC, [+h, +m], "排程改了,這裡也要跟著改");
+  });
+  it("Worker 偶爾回 502:重試後照常完成;一直失敗才通知", async a => {
+    const http = require("http"), { spawn } = require("child_process");
+    let bad = 2; const srv = http.createServer((q, r) => {
+      if (bad-- > 0) { r.writeHead(502); return r.end(); }
+      r.end(JSON.stringify(q.url === "/fx" ? { last: ["x", 32] } : sig({ asof: { spx: new Date(Date.now() + 288e5).toISOString().slice(0, 10) } })));
+    });
+    await new Promise(r => srv.listen(0, "127.0.0.1", r));
+    try {
+      const run = () => new Promise(r => { let out = ""; const p = spawn(process.execPath, [path.join(ROOT, "monitor/check.js"), "--drill"],
+        { env: Object.assign({}, process.env, { ETF_WORKER: "http://127.0.0.1:" + srv.address().port, ETF_RETRY_MS: "1" }) });
+        p.stdout.on("data", x => out += x); p.on("exit", () => r(out)); });
+      a.ok(!/Worker 無回應/.test(await run())); bad = 99; a.match(await run(), /Worker 無回應/);
+    } finally { srv.close(); }
+  });
+});
+
+describe("盲點 · 機器人的攻防統計", () => {
+  it("燈號出現的隔天才成交:那一天的漲跌仍算舊狀態的", a => {
+    const day = (d, r, e, b) => ({ d, r, e, b, c: 0 });
+    const s = require("../engine/robot.js").stats({ capital: 100, trades: [], days: [
+      day("1", 0, 100, 100), day("2", 0, 110, 100), day("3", 1, 110, 100), day("4", 1, 99, 90), day("5", 1, 99, 45), day("6", 0, 99, 45), day("7", 0, 99, 90), day("8", 0, 198, 90)] });
+    a.ok(Math.abs(s.on.e - (1.1 * 0.9 * 2 - 1)) < 1e-9, "第 4 天還是滿倉,跌 10% 要算進攻期:" + s.on.e);
+    a.strictEqual(s.on.n, 4); a.strictEqual(s.off.n, 3); a.strictEqual(s.off.e, 0); a.ok(Math.abs(s.off.b) < 1e-9);
   });
 });

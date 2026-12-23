@@ -37,6 +37,17 @@ const TIMEOUT = 20000;
 const TRIPWIRE_TITLE = "🔶 00653L 扳機觸發";
 const RISK_ON_TITLE = "🔴 風險期開始 · 凍結投入";
 const RISK_OFF_TITLE = "🟢 風險期結束 · 恢復三層引擎";
+/* 「現在壞了」的那幾種。恢復之後要自動關掉,否則未關閉清單會一直說它還壞著 */
+const STATUS = {
+  down: "Worker 無回應",
+  contract: "市場訊號結構破損",
+  stale: "市場資料過期",
+  mismatch: "⚠ Worker 風險旗標與本地重算不一致",
+  fx: "USD/TWD 匯率無法取得",
+  "contract-test": "上游資料契約檢查失敗"
+};
+/* 這兩則由 workflow 直接開。跑得到這支程式,就代表引擎測試通過了 */
+const WORKFLOW_TITLES = ["引擎測試失敗,監控暫停", "監控執行失敗"];
 
 /** 台北時間(UTC+8)的 YYYY-MM-DD HH:mm */
 function taipeiNow() {
@@ -46,10 +57,19 @@ function taipeiToday() {
   return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 }
 
+/* 一天只跑一次,單次 502 就會讓當天完全沒檢查(2026-12-08 就是這樣)。隔一會再試,三次都失敗才算數 */
+const RETRY_MS = +(process.env.ETF_RETRY_MS || 15000);
 async function get(p) {
-  const r = await fetch(WORKER + p, { signal: AbortSignal.timeout(TIMEOUT) });
-  if (!r.ok) throw new Error(`${p} → HTTP ${r.status}`);
-  return r.json();
+  for (let n = 1; ; n++) {
+    try {
+      const r = await fetch(WORKER + p, { signal: AbortSignal.timeout(TIMEOUT) });
+      if (!r.ok) throw new Error(`${p} → HTTP ${r.status}`);
+      return await r.json();
+    } catch (e) {
+      if (n >= 3) throw e;
+      await new Promise(done => setTimeout(done, RETRY_MS * n));
+    }
+  }
 }
 
 /* ── 觀測 ───────────────────────────────────────────────────── */
@@ -88,7 +108,7 @@ function evaluate(prev, obs, today) {
 
   /* 1. Worker 掛了 */
   if (!obs.ok) {
-    push("down", "Worker 無回應", obs.error
+    push("down", STATUS.down, obs.error
       + "\n\n配置台在 Worker 恢復前無法產生任何建議。"
       + "若持續數日,請檢查 Cloudflare Worker 與上游 Yahoo / TWSE。");
     return { alerts, closes, state: prev };  // 拿不到資料,不更新狀態
@@ -99,7 +119,7 @@ function evaluate(prev, obs, today) {
   /* 2. 訊號結構破損(上游改格式) */
   const sigErr = E.validateSignal(sig);
   if (sigErr) {
-    push("contract", "市場訊號結構破損", sigErr
+    push("contract", STATUS.contract, sigErr
       + "\n\n這通常代表上游 Yahoo / TWSE 改了回應格式。"
       + "配置台已 fail closed,不會產生任何建議。\n\n"
       + "```json\n" + JSON.stringify(sig, null, 1).slice(0, 800) + "\n```");
@@ -131,7 +151,7 @@ function evaluate(prev, obs, today) {
   if (stale > E.PARAMS.STALE) {
     /* 標題不可含天數:天數每天加一會讓標題每天不同,去重永遠對不上,
        上游停更七天就開七個 Issue。天數放內文,標題保持固定。 */
-    push("stale", "市場資料過期",
+    push("stale", STATUS.stale,
       `最新資料日期 ${E.oldestAsof(sig)},已過期 ${stale} 天,超過 ${E.PARAMS.STALE} 天門檻。\n\n`
       + "配置台會中止月檢並拒絕更新峰值與分層狀態。上游可能停更。");
   }
@@ -139,7 +159,7 @@ function evaluate(prev, obs, today) {
   /* 4. Worker 的 risk_flag 與本地獨立重算不一致 */
   const derived = E.derivedRisk(sig);
   if (derived !== null && derived !== state.riskFlag) {
-    push("mismatch", "⚠ Worker 風險旗標與本地重算不一致",
+    push("mismatch", STATUS.mismatch,
       `Worker 回報 risk_flag = ${state.riskFlag},`
       + `但依 SPX ${state.spxLast} vs MA12 ${state.spxSma12m}、`
       + `VIX ${state.vixLast} vs 門檻 ${E.PARAMS.VIX_THRESHOLD} 重算應為 ${derived}。\n\n`
@@ -203,7 +223,7 @@ function evaluate(prev, obs, today) {
 
   /* 7. 匯率取不到(不阻斷,但要知道) */
   if (obs.fx == null) {
-    push("fx", "USD/TWD 匯率無法取得",
+    push("fx", STATUS.fx,
       "配置台在匯率無效時會中止月檢(美股標的與美元現金無法換算)。");
   }
 
@@ -223,7 +243,7 @@ function contractAlert(log) {
   const failed = clean.split("\n").filter(l => l.includes("✗")).map(l => l.trim());
   return {
     level: "contract-test",
-    title: "上游資料契約檢查失敗",
+    title: STATUS["contract-test"],
     detail: "Worker 端點的結構或數值範圍不再符合預期,通常代表上游 Yahoo / TWSE 改了回應格式。\n\n"
       + "**配置台可能因此無法產生建議。** 風險旗標的判斷未必受影響,請以本則通知內的市場狀態為準。\n\n"
       + (failed.length ? "失敗項目:\n" + failed.map(l => "- " + l.replace(/^✗\s*/, "")).join("\n") + "\n\n" : "")
@@ -231,7 +251,36 @@ function contractAlert(log) {
   };
 }
 
-/** 台北日期字串(YYYY-MM-DD)是否為週五 */
+/**
+ * 這次確認已經恢復的狀態類問題。純函式,可測試。
+ * 只有真的檢查過的才算:抓不到資料時,其餘項目一概不知道,不可當成恢復。
+ *
+ * @param contractOk 契約檢查這次有跑而且通過
+ */
+function recovered(alerts, contractOk) {
+  const bad = alerts.map(a => a.level);
+  const known = bad.includes("down") ? [] : bad.includes("contract") ? ["down"]
+    : ["down", "contract", "stale", "mismatch", "fx"];
+  return known.concat(contractOk ? ["contract-test"] : []).filter(k => !bad.includes(k)).map(k => STATUS[k])
+    .concat(WORKFLOW_TITLES)
+    .map(title => ({ title, detail: "這次檢查已經恢復正常,本則自動關閉。" }));
+}
+
+/**
+ * 這次執行對應的排定日期(YYYY-MM-DD)。
+ * 排程 08:17 UTC 週一至五,但 GitHub 常延到隔天凌晨才跑:週五那班會在台北的週六執行。
+ * 只看執行日的話,11-02 之後的 7 個週五有 5 個被當成週六而不發存活回報。
+ */
+const SLOT_UTC = [8, 17];
+function slotDay(now) {
+  const d = new Date(now);
+  d.setUTCHours(SLOT_UTC[0], SLOT_UTC[1], 0, 0);
+  if (d > now) d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 日期字串(YYYY-MM-DD)是否為週五 */
 function isFriday(today) {
   return new Date(today + "T00:00:00Z").getUTCDay() === 5;
 }
@@ -323,8 +372,11 @@ async function main() {
   }
 
   /* 死人開關:平常靜默,所以沉默同時代表「正常」與「排程死了」。見 weeklyAlive。 */
-  const alive = weeklyAlive(alerts, taipeiToday(), DRILL, state);
+  const alive = weeklyAlive(alerts, slotDay(new Date()), DRILL, state);
   if (alive) alerts.push(alive);
+
+  /* 演練不改變任何 Issue 的狀態 */
+  if (!DRILL) closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0"));
 
   const result = {
     at: obs.at,
@@ -348,7 +400,7 @@ async function main() {
       + ` · VIX ${state.vixLast} · 扳機 ${state.tripwireArmed ? "觸發" : "未觸發"}`
       + ` · 資料日期 ${state.asof}`);
   }
-  closes.forEach(c => console.log(`  ↩ 條件解除,將關閉:${c.title}`));
+  closes.forEach(c => console.log(`  ↩ 條件解除,若還開著就關閉:${c.title}`));
   if (!alerts.length) { console.log("  無需通知(靜默)"); return; }
   console.log(`  ⚠ ${alerts.length} 則警報:`);
   alerts.forEach(a => console.log(`    [${a.level}] ${a.title}`));
@@ -358,4 +410,4 @@ if (require.main === module) {
   main().catch(e => { console.error("監控本身出錯:", e); process.exit(1); });
 }
 
-module.exports = { evaluate, contractAlert, weeklyAlive, TRIPWIRE_TITLE, RISK_ON_TITLE, RISK_OFF_TITLE };
+module.exports = { evaluate, contractAlert, weeklyAlive, recovered, slotDay, STATUS, WORKFLOW_TITLES, SLOT_UTC, TRIPWIRE_TITLE, RISK_ON_TITLE, RISK_OFF_TITLE };

@@ -98,7 +98,7 @@ describe("資料契約 · /fx", () => {
     const rate = +fx.last[1];
     a.ok(Number.isFinite(rate), "匯率應為數值");
     a.ok(rate > 20 && rate < 50, `USD/TWD ${rate} 超出合理範圍`);
-    if (fx.history) assertSeries(a, fx.history, "/fx history");
+    assertSeries(a, fx.history, "/fx history");
   });
 });
 
@@ -130,6 +130,16 @@ describe("資料契約 · /quotes", () => {
   it("美股標的可取得報價(src=us 路徑)", async (a) => {
     const y = await get("/quotes?symbols=SGOV");
     a.ok(y.SGOV && Number.isFinite(+y.SGOV.last[1]), "SGOV 應可取得報價");
+  });
+
+  /* 機器人靠這些歷史推進。只驗最新價的話,歷史整欄消失時每日監控也不會說 */
+  it("機器人要用的歷史序列都在,而且夠算 126 日報酬與 12 個月均線", async (a) => {
+    const ids = ["00631L.TW", "SGOV", "^GSPC", "^VIX", "BZ=F", "USDINR=X", "TWD=X"];
+    for (const id of ids) {
+      const d = (await get("/quotes?symbols=" + encodeURIComponent(id)))[id];
+      a.ok(d, id + " 沒有回應"); assertSeries(a, d.history, id + " history");
+      a.ok(d.history.length > 260, id + " 歷史只有 " + d.history.length + " 筆");
+    }
   });
 
   it("不存在的標的不得回傳看似有效的價格", async (a) => {

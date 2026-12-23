@@ -884,6 +884,7 @@ function initUI(){
   $("instBox").querySelectorAll("[data-if]").forEach(function(e){e.addEventListener("change",function(ev){
     ev.stopPropagation();
     var i=INST[+e.dataset.ix];if(!i)return;
+    if(e.dataset.if==="tgt"&&badNum(e,+((i.tgt||0)*100).toFixed(1)))return;
     if(e.dataset.if==="tgt")i.tgt=Math.max(0,(+e.value||0)/100);
     else i[e.dataset.if]=e.value.trim();
     /* 只在未設定時補預設值。原本無條件寫 "tw",會把匯入的美股標的
@@ -906,8 +907,15 @@ function initUI(){
 }
 function readUI(){
   S.worker=$("cfgW").value.trim().replace(/\/+$/,"");
-  S.cashTWD=Math.max(0,Math.round((+$("cashTWD").value||0)*10)*1000);S.cashUSD=Math.max(0,+$("cashUSD").value||0);
-  document.querySelectorAll("[data-u]").forEach(function(e){S.units[e.dataset.u]=Math.max(0,Math.floor(+e.value||0))});save();
+  if(!badNum($("cashTWD"),((S.cashTWD||0)/10000).toFixed(1)))S.cashTWD=Math.max(0,Math.round((+$("cashTWD").value||0)*10)*1000);
+  if(!badNum($("cashUSD"),S.cashUSD||0))S.cashUSD=Math.max(0,+$("cashUSD").value||0);
+  document.querySelectorAll("[data-u]").forEach(function(e){if(!badNum(e,S.units[e.dataset.u]||0))S.units[e.dataset.u]=Math.max(0,Math.floor(+e.value||0))});save();
+}
+/* 瀏覽器看不懂的數字(打錯字、多一個符號)讀起來是空字串。當成 0 會讓持股無聲消失,
+   所以放回原本的數字並說一聲;真的要清掉,把欄位清空或打 0 */
+function badNum(e,old){
+  if(!(e.validity&&e.validity.badInput))return false;
+  e.value=old;toast("那一格不是有效的數字，已放回原本的 "+old);return true;
 }
 async function j(p){const r=await fetch(S.worker+p,{signal:AbortSignal.timeout(15000),cache:"no-store"});if(!r.ok)throw p+" "+r.status;return r.json()}
 /* 單一標的取價:realtime → month_daily 末筆 → /quotes 三段 fallback */

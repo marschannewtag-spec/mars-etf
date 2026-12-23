@@ -239,3 +239,44 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     a.match(c.sub, /已攔截不予顯示/); a.ok(!/買入|賣出|btnApply/.test(c.nodes.sugBox.innerHTML));
   });
 });
+
+describe("盲點 · 庫存、扳機、自動分配、歸零", () => {
+  const px = { A: 200, B: 100 };
+  it("同一檔分成整股與零股兩列:股數、市值、成本要加總,下一檔不受影響", a => {
+    const r = E.parseBrokerPaste("甲 1,000 -10,000 現股 A 200,000 -4.76% 甲 350 -3,500 零股 A 70,000 -4.76% 乙 3,000 15,000 現股 B 300,000 5.26%", INST, px, 33).rows;
+    a.deepStrictEqual(r.map(x => [x.id, x.units, x.value, x.sure]), [["A", 1350, 270000, true], ["B", 3000, 300000, true]]);
+    a.ok(Math.abs(r[0].cost - 283494) < 5, "成本 " + r[0].cost); a.ok(r[0].pnlPct < 0);
+  });
+  it("第二列讀不齊:整檔標成需確認,不宣稱對上了", a => {
+    const r = E.parseBrokerPaste("甲 1,000 現股 A 200,000 -4.76% 零股 A 70,000 -4.76%", INST, px, 33).rows;
+    a.strictEqual(r.length, 1); a.strictEqual(r[0].sure, false);
+  });
+  it("只是又提到一次代碼,不算一列", a => {
+    const r = E.parseBrokerPaste("A 甲 1,000 現股 A 200,000 -4.76%", INST, px, 33).rows;
+    a.strictEqual(r.length, 1); a.strictEqual(r[0].units, 1000);
+  });
+  it("股數手動改成 0:不顯示賠光,也不計入總損益", a => {
+    const c = ctxOf({ units: { A: 0, B: 3000 }, cost: { A: 2e5, B: 2.5e5 } });
+    a.strictEqual(E.pnlOf(INST[0], c.units, c.cost, c.prices, 33).pnl, null);
+    const t = E.pnlTotal(c); a.strictEqual(t.pnl, 5e4); a.strictEqual(t.missing, 0);
+  });
+  const row = (id, buy, trip, hb) => {
+    const c = page({ Q: { sig: { tripwire: trip }, hb }, S: { prem: {} } });
+    vm.runInContext(cut("/* 00653L 的出場條件現在", "/* 講人話。") + ";out=orderRow(" + JSON.stringify(id) + "," + buy + ",1,1,'')", c);
+    return c.out;
+  };
+  it("扳機觸發時,00653L 的買單要附上警告;賣單、其他標的、未觸發都不附", a => {
+    const on = { brent: 95, usdinr: 97, armed: true }, off = { brent: 80, usdinr: 90, armed: false };
+    a.match(row("00653L", true, on), /先決定要不要出場/);
+    a.match(row("00653L", true, { brent: 89, usdinr: 96.5, armed: false }, { tripwireArmed: true }), /先決定要不要出場/, "緩衝帶內仍算觸發");
+    [row("00653L", false, on), row("00670L", true, on), row("00653L", true, off), row("00653L", true, undefined)].forEach(x => a.ok(!/出場/.test(x)));
+  });
+  it("大跌後現金目標已降到 10%:自動分配用同一個目標,套用後月檢不會叫人買回來", async a => {
+    const inst = INST, S = { units: { A: 6000, B: 2250 }, cost: {}, prem: {}, cashTWD: 5.5e5, cashUSD: 0, peak: 1e7, tierTc: 0.1 };
+    const c = page({ S, INST: inst, LIVE: () => inst, INV: () => 0.8, Q: { sig: sig(), px: { A: 550, B: 733 }, fx: 33 }, marketLoadState: "ready", readUI() {}, go() {}, setVerdict() {}, applyPlan() {}, fetchAll: async () => {}, sigBad: E.validateSignal });
+    vm.runInContext(cut("function engCtx(){", "function tierTarget(") + cut("/* 00653L 的出場條件現在", "/* 講人話。") + cut("/* 按下去會蓋掉股數", "async function applyPlan(") + cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
+    c.nodes.btnAuto.onclick.call(c.nodes.btnAuto); await new Promise(r => setTimeout(r, 5));
+    const m = /約 ([\d.]+)%/.exec(c.nodes.sugBox.innerHTML);
+    a.ok(m && Math.abs(+m[1] - 10) < 0.5, "目標現金 " + (m && m[1]));
+  });
+});

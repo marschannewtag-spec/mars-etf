@@ -1094,10 +1094,7 @@ function render(mutate){
   $("vVIXsub").textContent=typeof vix.above!=="boolean"?"資料暫缺":(vix.above?"超過門檻 ":"低於門檻 ")+Math.abs(vixL-P.VIX_THRESHOLD).toFixed(1)+" 點";
   $("vFX").textContent=fin(Q.fx)?Q.fx.toFixed(3):"—";
   if(s.tripwire&&s.tripwire.brent!=null){
-    const tp=s.tripwire;
-    const was=!!(Q.hb&&Q.hb.tripwireArmed===true);
-    const hd=EG.tripwireHeld(was,s);
-    const on=hd===null?was:hd;
+    const tp=s.tripwire,on=tripOn();
     $("vTrip").innerHTML="B "+esc(tp.brent)+" · INR "+esc(tp.usdinr)+(on?' <span class="neg">●</span>':' <span class="pos">○</span>');
     $("vTripSub").textContent=!on?"Brent>"+P.TRIP_BRENT+" 且 INR>"+P.TRIP_USDINR
       :tp.armed?"觸發!下次月檢裁決出場"
@@ -1149,12 +1146,20 @@ function showEmpty(){
   const empty=!LIVE().some(function(i){return S.units[i.id]>0})&&!(S.cashTWD>0)&&!(S.cashUSD>0);
   if(!empty&&$("emptyAct").hidden===false)setVerdict("持倉已填入","請執行月度檢查，看這個月要不要動。","");
   $("emptyAct").hidden=!empty;$("heroCard").hidden=empty;$("holdBody").hidden=empty;$("holdEmpty").hidden=!empty;
+  $("bakNote").hidden=empty||due===null;
+  $("bakText").textContent=due?"上次備份是 "+due+" 天前。瀏覽器可能清掉太久沒開的網站資料，持倉就沒了。":"持倉只存在這個瀏覽器，還沒有備份過。瀏覽器可能清掉太久沒開的網站資料。";
+}
+/* 00653L 的出場條件現在算不算成立(含緩衝帶) */
+function tripOn(){
+  const was=!!(Q.hb&&Q.hb.tripwireArmed===true),hd=EG.tripwireHeld(was,Q.sig||{});
+  return hd===null?was:hd;
 }
 /* 引擎回傳結構化訂單,這裡負責轉成畫面上的字串 */
 const orderRow=function(id,buy,n,amt,more){
+  if(buy&&id==="00653L"&&tripOn())more=(more?more+"。":"")+"出場條件已觸發（油價與印度盧比），先決定要不要出場，再考慮買";
   return "<div class='ord'><span>"+esc(id)+(buy?" 買入 ":" 賣出 ")+fmt(n)+" 股</span><span class='amt'>約 "+fmt(amt)+" 元</span>"+(more?"<small>"+more+"</small>":"")+"</div>"};
 function orderText(o){
-  return orderRow(o.id,o.side==="buy",o.shares,o.amount,o.warn==="premium"?"溢價超標，考慮緩買":"");
+  return orderRow(o.id,o.side==="buy",o.shares,o.amount,o.warn==="premium"?"溢價超標（你在持倉頁填的 "+esc(S.prem[o.id])+"%），考慮緩買":"");
 }
 /* 講人話。引擎的 hold 訊息不能動——平價測試比對的就是那個字串——
    但抬頭這句是呈現層自己組的,可以寫成看得懂的樣子。 */
@@ -1200,7 +1205,7 @@ function makePlan(st){
   };
 }
 /* 按下去會蓋掉股數、成本與現金,而且還原不了 */
-const applyBtn="<div style='margin-top:14px'><div class='note' style='margin:0 0 10px'>請自行到券商下單，本工具不會代為下單。全部成交後再按；只成交一部分請到「設定」手動改股數。</div><button id='btnApply'>已照單下單 → 一鍵套用持倉</button></div>";
+const applyBtn="<div style='margin-top:14px'><div class='note' style='margin:0 0 10px'>請自行到券商下單，本工具不會代為下單。全部成交後再按；只成交一部分的話不要按，等券商庫存更新後到「設定」重貼一次，並改好現金。</div><button id='btnApply'>已照單下單 → 一鍵套用持倉</button></div>";
 async function applyPlan(plan,tag){
   /* 這份訂單是照舊持倉算的;持倉已在別的分頁改過就不套用 */
   if(syncTabs())return;

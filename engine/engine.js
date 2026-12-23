@@ -215,6 +215,8 @@
   function pnlOf(i, units, cost, prices, fx) {
     var v = valueTWD(i, units, prices, fx);
     var c = (cost && cost[i.id] != null) ? +cost[i.id] : null;
+    /* 0 股就沒有「未實現」損益。手動把股數改成 0 時成本還留著,不可算成賠光 */
+    if (!((units && units[i.id]) > 0)) c = null;
     if (v == null || c == null || !Number.isFinite(c)) {
       return { cost: Number.isFinite(c) ? c : null, value: v, pnl: null, pct: null };
     }
@@ -251,8 +253,9 @@
       var before = u0[id] || 0, after = plan.units[id];
       var c = (c0[id] == null || !Number.isFinite(+c0[id])) ? null : +c0[id];
       if (c === null && !(before === 0 && after > 0)) { out[id] = null; return; }
-      /* 從 0 股買進時成本就是這次的成交金額——這一檔的成本從此已知 */
-      if (c === null) c = 0;
+      /* 從 0 股買進時成本就是這次的成交金額——這一檔的成本從此已知。
+         手動改成 0 股時舊成本可能還留著,不可以加回來 */
+      if (before === 0) c = 0;
       if (after === before) { out[id] = c; return; }
       if (after < before) { out[id] = before > 0 ? c * (after / before) : 0; return; }
       var pt = byId[id] ? priceTWD(byId[id], ctx.prices, ctx.fx) : null;
@@ -371,7 +374,7 @@
     if (!o || typeof o !== "object" || Array.isArray(o)) return "最外層必須是一個物件";
     if (o.kind === "etf2x.robot") return "這是機器人的備份,請到「機器人」頁匯入。真實持倉沒有變動";
     /* 別的 JSON 檔每一項都「沒有寫錯」,會整份通過然後把持倉清空。空物件例外:等同全新啟動 */
-    var known = ["units", "inst", "cost", "prem", "log", "peak", "tierTc", "cashTWD", "cashUSD", "cap", "worker"];
+    var known = ["units", "inst", "cost", "prem", "log", "peak", "tierTc", "cashTWD", "cashUSD", "cap", "worker", "seen", "backupOn"];
     if (Object.keys(o).length && !known.some(function (x) { return x in o; })) return "這不是 2x 配置台的備份檔。真實持倉沒有變動";
     if (o.units != null) {
       if (typeof o.units !== "object" || Array.isArray(o.units)) return "units 必須是物件";
@@ -412,6 +415,8 @@
       var v = o[nonNeg[n]];
       if (v != null && !(Number.isFinite(v) && v >= 0)) return nonNeg[n] + " 必須是非負數:" + v;
     }
+    if (o.seen != null && !seenOk(o.seen)) return "上次檢查的快照(seen)格式錯誤";
+    if (o.backupOn != null && !/^\d{4}-\d\d-\d\d$/.test(o.backupOn)) return "backupOn 必須是日期:" + o.backupOn;
     if (o.tierTc != null) {
       var lo = PARAMS.LADDER.reduce(function (m, a) { return Math.min(m, a[1]); }, PARAMS.BASE);
       var hi = Math.max(PARAMS.BASE, PARAMS.DEF);
@@ -441,11 +446,32 @@
     return staleDays(s, today) > P.STALE ? "市場資料過期" : "";
   }
 
+  /** 市場資料裡最舊的那個日期。風險燈號要 S&P 500 和 VIX 都新才算數;來源沒給 VIX 日期時只看前者 */
+  function oldestAsof(s) {
+    var a = s && s.asof;
+    if (!a) return null;
+    /* S&P 500 的日期壞掉時照實回傳,讓過期檢查擋下,不可以拿 VIX 的蓋過去 */
+    if (!Number.isFinite(Date.parse(a.spx))) return a.spx;
+    return a.vix != null && !(Date.parse(a.vix) >= Date.parse(a.spx)) ? a.vix : a.spx;
+  }
+
   /** 市場資料延遲天數。today 為 YYYY-MM-DD 字串 */
   function staleDays(s, today) {
     if (!s || !s.asof || !s.asof.spx) return Infinity;
-    var d = Math.floor((Date.parse(today) - Date.parse(s.asof.spx)) / 864e5);
+    var d = Math.floor((Date.parse(today) - Date.parse(oldestAsof(s))) / 864e5);
     return Number.isFinite(d) ? d : Infinity;
+  }
+
+  /** 每日監控幾天沒更新。5 天以內回 0:週末不跑、排程常延到隔天,中間再斷線一天也還算正常 */
+  function monitorLag(checkedAt, today) {
+    var d = Math.floor((Date.parse(today) - Date.parse(String(checkedAt).slice(0, 10))) / 864e5);
+    return d > 5 ? d : 0;
+  }
+
+  /** 該不該提醒備份:null 不用;0 從沒備份過;正數是距離上次幾天。一個月用一次,所以超過 35 天才提醒 */
+  function backupDue(on, today) {
+    var d = Math.floor((Date.parse(today) - Date.parse(on)) / 864e5);
+    return Number.isFinite(d) ? (d > 35 ? d : null) : 0;
   }
 
   /**
@@ -462,7 +488,7 @@
    */
   function openDaysBehind(s, today) {
     if (!s || !s.asof || !s.asof.spx) return Infinity;
-    var a = Date.parse(s.asof.spx), t = Date.parse(today);
+    var a = Date.parse(oldestAsof(s)), t = Date.parse(today);
     if (!Number.isFinite(a) || !Number.isFinite(t)) return Infinity;
     if (t - a > 366 * 864e5) return Infinity; /* 超過一年不必逐日數 */
     /* 資料比今天新時迴圈一次都不跑,自然回 0——不另外加一道判斷 */
@@ -472,6 +498,86 @@
       if (w !== 0 && w !== 6) n++;
     }
     return n;
+  }
+
+  /* ── 和上次檢查比:分割與入出金 ─────────────────────────────────
+     最高點、回撤、分批加碼都只看「總值」,而總值會因為三件和市場無關的事改變:
+     錢轉進轉出、ETF 分割、持股紀錄被更正。月檢通過時記下當時的持股與價格,
+     下次先用「舊持股 × 新價格」算出沒有人動過的話該是多少,差額就是人為的部分。
+
+     這幾個數字不是策略參數,只決定「要不要先問一聲」,所以不放進 PARAMS。 */
+  var JUMP_LO = 0.55, JUMP_HI = 1.8; /* 股數沒變而價格差到這個倍數:先當成分割問清楚 */
+  var FLOW_MIN = 0.02;               /* 差額超過總值 2% 才問;手續費與成交價差遠小於此 */
+
+  /** @param carry 還沒問過的小額差額。每月 1.6% 的進出單次都不到門檻,要累計起來才看得到 */
+  function snapshot(ctx, day, carry) {
+    var o = { d: day, units: {}, pt: {}, cashTWD: ctx.cashTWD || 0, cashUSD: ctx.cashUSD || 0, carry: carry || 0 };
+    live(ctx.inst).forEach(function (i) {
+      var u = (ctx.units && ctx.units[i.id]) || 0, p = priceTWD(i, ctx.prices, ctx.fx);
+      if (u > 0) o.units[i.id] = u;
+      if (p != null) o.pt[i.id] = p;
+    });
+    return o;
+  }
+
+  /** 快照的格式對不對。壞掉的快照會讓最高點被平移到錯的地方 */
+  function seenOk(s) {
+    var nums = function (x) { return !!x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).every(function (k) { return Number.isFinite(x[k]) && x[k] >= 0; }); };
+    return !!s && typeof s === "object" && /^\d{4}-\d\d-\d\d$/.test(s.d) && nums(s.units) && nums(s.pt)
+      && nums({ a: s.cashTWD, b: s.cashUSD }) && (s.carry == null || Number.isFinite(s.carry));
+  }
+
+  /**
+   * @param seen 上次檢查的快照(snapshot)
+   * @returns null(沒有快照可比)或
+   *   {d, jumps:[{id,from,to,moved,guess}], gone:[已移出清單、只能用舊價估的代碼],
+   *    V0:沒人動過的話該有的總值, V1:現在的總值, flow:差額(含之前累計的), ask:要不要先問}
+   */
+  function sinceLast(seen, ctx) {
+    if (!seenOk(seen)) return null;
+    var now = {}, V0 = seen.cashTWD + seen.cashUSD * (isPos(ctx.fx) ? ctx.fx : 0), jumps = [], gone = [];
+    live(ctx.inst).forEach(function (i) { now[i.id] = priceTWD(i, ctx.prices, ctx.fx); });
+    Object.keys(seen.units).forEach(function (id) {
+      var u0 = seen.units[id], u1 = (ctx.units && ctx.units[id]) || 0, was = seen.pt[id], p = now[id];
+      if (p == null) { V0 += u0 * (was || 0); if (u0 > 0) gone.push(id); return; }
+      var r = isPos(was) ? p / was : 1;
+      if (u0 > 0 && (r <= JUMP_LO || r >= JUMP_HI)) {
+        /* 光看價格和股數,分不出是分割、分割加買賣,還是真的漲跌加買賣,所以一律問本人。
+           guess 只是預填的分割倍數:股數接得上就用股數的比例,否則用價格的 */
+        var q = u1 / u0, whole = function (x) { return x >= 1 ? Math.round(x) : 1 / Math.round(1 / x); };
+        if (u1 > 0) jumps.push({ id: id, from: was, to: p, moved: u1 !== u0, guess: whole(r * q > 0.8 && r * q < 1.25 ? q : 1 / r) });
+        else { V0 += u0 * was; return; }
+      }
+      V0 += u0 * p;
+    });
+    var V1 = totals(ctx).V, flow = V1 - V0 + (seen.carry || 0);
+    V0 = V1 - flow;
+    return { d: seen.d, jumps: jumps, gone: gone, V0: V0, V1: V1, flow: flow, ask: V0 > 0 && V1 > 0 && Math.abs(flow) > FLOW_MIN * V0 };
+  }
+
+  /** 本人回答了某一檔的價格跳動。ratio 是 1 股變成幾股;沒有分割就是 1。回傳新的快照 */
+  function answerJump(seen, j, ratio) {
+    var o = JSON.parse(JSON.stringify(seen));
+    o.units[j.id] = Math.floor(o.units[j.id] * ratio + 1e-6);
+    o.pt[j.id] = j.to;
+    return o;
+  }
+
+  /** 錢轉進轉出之後,最高點跟著同比例移動:回撤維持原樣,不會憑空出現或消失 */
+  function peakAfterFlow(peak, since) { return since.V0 > 0 ? peak * since.V1 / since.V0 : peak; }
+
+  /** 有股數、卻不在標的清單裡的代碼。改代碼會留下這種持股:總值會少算,看起來像大跌 */
+  function orphans(ctx) {
+    var own = {};
+    live(ctx.inst).forEach(function (i) { own[i.id] = true; });
+    return Object.keys(ctx.units || {}).filter(function (k) { return ctx.units[k] > 0 && !own[k]; });
+  }
+
+  /** 重複出現的代碼(不分大小寫)。同一筆持股會被算兩次,同一張訂單也會列兩次 */
+  function duplicates(inst) {
+    var n = {};
+    live(inst).forEach(function (i) { var k = String(i.id).trim().toUpperCase(); n[k] = (n[k] || 0) + 1; });
+    return Object.keys(n).filter(function (k) { return n[k] > 1; });
   }
 
   /**
@@ -495,14 +601,25 @@
       out.push("風險旗標與原始指標不一致:來源說" + (signal.risk_flag ? "風險期" : "正常期") + ",S&P 500 與 VIX 算出來卻相反");
     }
     if (!list.length) out.push("尚未設定任何標的(請至設定頁填入代碼)");
+    var dup = duplicates(ctx.inst), lost = orphans(ctx);
+    if (dup.length) out.push("標的代碼重複:" + dup.join("、") + "(請到「設定」的目標配置刪掉多的那一列)");
+    if (lost.length) {
+      out.push("有持股不在標的清單裡:" + lost.map(function (k) { return k + " " + ctx.units[k] + " 股"; }).join("、")
+        + "(請到「設定」把代碼加回清單,或在手動校正把股數改成 0)");
+    }
     var missing = list.filter(function (i) {
       return !isPos(ctx.prices ? ctx.prices[i.id] : null);
     }).map(function (i) { return i.id; });
     if (missing.length) out.push("報價缺失:" + missing.join("、"));
+    var since = sinceLast(ctx.seen, ctx);
+    ((since && since.jumps) || []).forEach(function (j) {
+      out.push(j.id + " 的價格和上次檢查(" + since.d + ")差太多:" + +j.from.toFixed(2) + " → " + +j.to.toFixed(2)
+        + ",可能是 ETF 分割。" + (j.moved ? "請確認股數和券商一致" : "持股沒變,請先照券商庫存到「設定」更新股數"));
+    });
     var stale = staleDays(signal, today);
     if (stale > P.STALE) {
       out.push(Number.isFinite(stale)
-        ? "市場資料過期 " + stale + " 天(最新只到 " + signal.asof.spx + ")"
+        ? "市場資料過期 " + stale + " 天(最新只到 " + oldestAsof(signal) + ")"
         : "市場資料沒有日期,無法判斷是否過期");
     }
     if (!isPos(ctx.fx)) out.push("匯率無效");
@@ -862,8 +979,9 @@
          指名 A 也不可以命中「標的A」裡的那個 A */
       var id = String(i.id);
       if (!/^[0-9A-Za-z]+$/.test(id)) return;   // 代碼不是英數就不拿來比對
-      var m = new RegExp("(^|[^0-9A-Za-z])" + id + "(?![0-9A-Za-z])").exec(src);
-      if (m) marks.push({ i: i, at: m.index + m[1].length });
+      /* 整股與零股、現股與定期定額會分成兩列,同一代碼要全部找出來 */
+      var re = new RegExp("(^|[^0-9A-Za-z])" + id + "(?![0-9A-Za-z])", "g"), m;
+      while ((m = re.exec(src))) marks.push({ i: i, at: m.index + m[1].length });
     });
     marks.sort(function (a, b) { return a.at - b.at; });
 
@@ -993,6 +1111,25 @@
         cost: cost == null ? null : Math.round(cost), pnlPct: pnlPct,
         sure: sure, costSure: costSure
       };
+    });
+
+    /* 同一代碼的各列加總。股數和市值都讀到才算一列;讀不齊的可能是漏了一列,
+       也可能只是備註又提到代碼,所以不加進去,但整檔標成需確認 */
+    var byId = {}, full = function (x) { return x.units != null && x.value != null; };
+    rows = rows.filter(function (r) {
+      var f = byId[r.id];
+      if (!f) { byId[r.id] = r; return true; }
+      if (!full(r) || !full(f)) {
+        var part = [f, r].some(function (x) { return !full(x) && (x.units != null || x.value != null); });
+        if (!full(f) && (full(r) || f.units == null)) Object.keys(r).forEach(function (k) { f[k] = r[k]; });
+        if (part) f.sure = f.costSure = false;
+        return false;
+      }
+      f.sure = f.sure && r.sure; f.costSure = f.costSure && r.costSure;
+      f.units = (f.units || 0) + (r.units || 0); f.value = (f.value || 0) + (r.value || 0);
+      f.cost = f.cost == null || r.cost == null ? null : f.cost + r.cost;
+      f.pnlPct = f.cost > 0 ? f.value / f.cost - 1 : null;
+      return false;
     });
 
     /* 貼上的資料裡有、但設定頁沒有的代碼:那是漏記的持股,要講出來。
@@ -1138,9 +1275,9 @@
     allocateCash: allocateCash, parseBrokerPaste: parseBrokerPaste,
     tierTarget: tierTarget, advanceTier: advanceTier, computeState: computeState,
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
-    validateImport: validateImport, staleDays: staleDays, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
-    openDaysBehind: openDaysBehind, auditWeights: auditWeights,
-    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
+    validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
+    openDaysBehind: openDaysBehind, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
+    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

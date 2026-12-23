@@ -884,20 +884,22 @@
 
   /**
    * 進攻與防守期間分開算報酬,和對照線比;另外合計付出的費用。
-   * 某天的漲跌算給「前一天收盤時的狀態」:當天的部位是前一天就決定好的。
+   * 第 T 日收盤後看到燈號,第 T+1 日收盤才成交,所以 T+1 日的漲跌仍是舊部位的,
+   * 從 T+2 日起才算進新的狀態。剛開始還沒有兩天的燈號時,用手上有的那一天。
    */
   function stats(st) {
-    var o = { fee: 0, on: { n: 0, e: 1, b: 1 }, off: { n: 0, e: 1, b: 1 } }, p = null, mode = null;
+    var o = { fee: 0, on: { n: 0, e: 1, b: 1 }, off: { n: 0, e: 1, b: 1 } }, p = null, held = null, next = null;
     st.trades.forEach(function (t) { o.fee += t.fee + t.tax; });
     st.days.forEach(function (d) {
       if (d.e != null && d.b != null) {
-        if (p && mode !== null) {
-          var x = mode ? o.off : o.on;
+        if (p && next !== null) {
+          var x = (held !== null ? held : next) ? o.off : o.on;
           x.n++; x.e *= d.e / p.e; x.b *= d.b / p.b;
         }
         p = d;
       }
-      if (d.r !== null) mode = d.r === 1;
+      /* 當天缺價:沒有成交也沒有做決定,狀態不動 */
+      if (d.e != null) { held = next; if (d.r !== null) next = d.r === 1; }
     });
     [o.on, o.off].forEach(function (x) { x.e -= 1; x.b -= 1; });
     o.feeRate = o.fee / st.capital;

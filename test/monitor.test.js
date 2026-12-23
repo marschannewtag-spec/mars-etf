@@ -504,7 +504,7 @@ describe("監控 · 死人開關(每週存活回報)", () => {
 
   it("main 確實把它接起來", (a) => {
     /* 寫好卻沒接上,單元測試照樣全綠——weightsSumToOne 就是這樣躺了一輪。 */
-    a.match(src, /weeklyAlive\(alerts, taipeiToday\(\), DRILL, state\)/, "main 必須呼叫");
+    a.match(src, /weeklyAlive\(alerts, slotDay\(new Date\(\)\), DRILL, state\)/, "main 必須呼叫,而且看的是排定的那一天");
     a.match(src, /if \(alive\) alerts\.push\(alive\)/, "回傳值必須真的進警報清單");
   });
 });

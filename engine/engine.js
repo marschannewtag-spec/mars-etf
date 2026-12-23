@@ -447,7 +447,8 @@
 
   /** 市場資料裡最舊的那個日期。風險燈號要 S&P 500 和 VIX 都新才算數;來源沒給 VIX 日期時只看前者 */
   function oldestAsof(s) {
-    var a = s.asof;
+    var a = s && s.asof;
+    if (!a) return null;
     return a.vix != null && !(Date.parse(a.vix) >= Date.parse(a.spx)) ? a.vix : a.spx;
   }
 
@@ -458,10 +459,10 @@
     return Number.isFinite(d) ? d : Infinity;
   }
 
-  /** 每日監控幾天沒更新。4 天以內回 0:週末不跑,而排程常延到隔天 */
+  /** 每日監控幾天沒更新。5 天以內回 0:週末不跑、排程常延到隔天,中間再斷線一天也還算正常 */
   function monitorLag(checkedAt, today) {
     var d = Math.floor((Date.parse(today) - Date.parse(String(checkedAt).slice(0, 10))) / 864e5);
-    return d > 4 ? d : 0;
+    return d > 5 ? d : 0;
   }
 
   /** 該不該提醒備份:null 不用;0 從沒備份過;正數是距離上次幾天。一個月用一次,所以超過 35 天才提醒 */
@@ -484,7 +485,7 @@
    */
   function openDaysBehind(s, today) {
     if (!s || !s.asof || !s.asof.spx) return Infinity;
-    var a = Date.parse(s.asof.spx), t = Date.parse(today);
+    var a = Date.parse(oldestAsof(s)), t = Date.parse(today);
     if (!Number.isFinite(a) || !Number.isFinite(t)) return Infinity;
     if (t - a > 366 * 864e5) return Infinity; /* 超過一年不必逐日數 */
     /* 資料比今天新時迴圈一次都不跑,自然回 0——不另外加一道判斷 */
@@ -505,8 +506,9 @@
   var JUMP_LO = 0.55, JUMP_HI = 1.8; /* 股數沒變而價格差到這個倍數:先當成分割問清楚 */
   var FLOW_MIN = 0.02;               /* 差額超過總值 2% 才問;手續費與成交價差遠小於此 */
 
-  function snapshot(ctx, day) {
-    var o = { d: day, units: {}, pt: {}, cashTWD: ctx.cashTWD || 0, cashUSD: ctx.cashUSD || 0 };
+  /** @param carry 還沒問過的小額差額。每月 1.6% 的進出單次都不到門檻,要累計起來才看得到 */
+  function snapshot(ctx, day, carry) {
+    var o = { d: day, units: {}, pt: {}, cashTWD: ctx.cashTWD || 0, cashUSD: ctx.cashUSD || 0, carry: carry || 0 };
     live(ctx.inst).forEach(function (i) {
       var u = (ctx.units && ctx.units[i.id]) || 0, p = priceTWD(i, ctx.prices, ctx.fx);
       if (u > 0) o.units[i.id] = u;
@@ -519,33 +521,44 @@
   function seenOk(s) {
     var nums = function (x) { return !!x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).every(function (k) { return Number.isFinite(x[k]) && x[k] >= 0; }); };
     return !!s && typeof s === "object" && /^\d{4}-\d\d-\d\d$/.test(s.d) && nums(s.units) && nums(s.pt)
-      && nums({ a: s.cashTWD, b: s.cashUSD });
+      && nums({ a: s.cashTWD, b: s.cashUSD }) && (s.carry == null || Number.isFinite(s.carry));
   }
 
   /**
    * @param seen 上次月檢的快照(snapshot)
    * @returns null(沒有快照可比)或
-   *   {d, jumps:[{id,from,to}], V0:沒人動過的話該有的總值, V1:現在的總值, flow:差額, ask:要不要先問}
+   *   {d, jumps:[{id,from,to,moved}], gone:[已移出清單、只能用舊價估的代碼],
+   *    V0:沒人動過的話該有的總值, V1:現在的總值, flow:差額(含之前累計的), ask:要不要先問}
    */
   function sinceLast(seen, ctx) {
     if (!seenOk(seen)) return null;
-    var now = {}, V0 = seen.cashTWD + seen.cashUSD * (isPos(ctx.fx) ? ctx.fx : 0), jumps = [];
+    var now = {}, V0 = seen.cashTWD + seen.cashUSD * (isPos(ctx.fx) ? ctx.fx : 0), jumps = [], gone = [];
     live(ctx.inst).forEach(function (i) { now[i.id] = priceTWD(i, ctx.prices, ctx.fx); });
     Object.keys(seen.units).forEach(function (id) {
       var u0 = seen.units[id], u1 = (ctx.units && ctx.units[id]) || 0, was = seen.pt[id], p = now[id];
-      if (p == null) { V0 += u0 * (was || 0); return; }
+      if (p == null) { V0 += u0 * (was || 0); if (u0 > 0) gone.push(id); return; }
       var r = isPos(was) ? p / was : 1;
       if (u0 > 0 && (r <= JUMP_LO || r >= JUMP_HI)) {
-        var k = r * u1 / u0;
-        if (u1 === u0) jumps.push({ id: id, from: was, to: p });
-        /* 股數已照分割更正:市值接得起來,就不是買賣也不是入出金 */
-        else if (k > JUMP_LO && k < JUMP_HI) u0 = u1;
+        /* 股數剛好是整數倍、市值也接得起來:已照分割更正,不是買賣也不是入出金。
+           其他情形分不出是分割還是真的漲跌加買賣,一律問本人 */
+        var k = r * u1 / u0, whole = u1 > 0 && (u1 % u0 === 0 || Math.floor(u0 / Math.round(u0 / u1)) === u1);
+        if (u1 !== u0 && whole && k > JUMP_LO && k < JUMP_HI) u0 = u1;
+        else if (u1 > 0) jumps.push({ id: id, from: was, to: p, moved: u1 !== u0 });
         else { V0 += u0 * was; return; }
       }
       V0 += u0 * p;
     });
-    var V1 = totals(ctx).V, flow = V1 - V0;
-    return { d: seen.d, jumps: jumps, V0: V0, V1: V1, flow: flow, ask: V0 > 0 && V1 > 0 && Math.abs(flow) > FLOW_MIN * V0 };
+    var V1 = totals(ctx).V, flow = V1 - V0 + (seen.carry || 0);
+    V0 = V1 - flow;
+    return { d: seen.d, jumps: jumps, gone: gone, V0: V0, V1: V1, flow: flow, ask: V0 > 0 && V1 > 0 && Math.abs(flow) > FLOW_MIN * V0 };
+  }
+
+  /** 本人回答了某一檔的價格跳動:split 代表真的分割過(股數已改好)。回傳新的快照 */
+  function answerJump(seen, j, split) {
+    var o = JSON.parse(JSON.stringify(seen)), n = j.to < j.from ? Math.round(j.from / j.to) : 1 / Math.round(j.to / j.from);
+    if (split) o.units[j.id] = Math.floor(o.units[j.id] * n);
+    o.pt[j.id] = j.to;
+    return o;
   }
 
   /** 錢轉進轉出之後,最高點跟著同比例移動:回撤維持原樣,不會憑空出現或消失 */
@@ -599,7 +612,7 @@
     var since = sinceLast(ctx.seen, ctx);
     ((since && since.jumps) || []).forEach(function (j) {
       out.push(j.id + " 的價格和上次月檢(" + since.d + ")差太多:" + +j.from.toFixed(2) + " → " + +j.to.toFixed(2)
-        + ",持股卻沒變,可能是 ETF 分割。請先照券商庫存到「設定」更新股數");
+        + ",可能是 ETF 分割。" + (j.moved ? "請確認股數和券商一致" : "持股沒變,請先照券商庫存到「設定」更新股數"));
     });
     var stale = staleDays(signal, today);
     if (stale > P.STALE) {
@@ -1258,7 +1271,7 @@
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
     validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
-    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
+    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

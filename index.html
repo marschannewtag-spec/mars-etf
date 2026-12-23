@@ -898,11 +898,13 @@ function initUI(){
   })});
   $("instBox").querySelectorAll("[data-del]").forEach(function(e){e.onclick=function(){
     const gone=INST[+e.dataset.del];
-    /* 同一代碼還有另一列時,持股是那一列的,不可以跟著刪 */
-    const last=!INST.some(function(i){return i!==gone&&i.id===gone.id}),held=last?S.units[gone.id]||0:0;
-    if(!confirm("刪除標的 "+(gone.id||"(空白)")+"?"+(held>0?"\n\n這一檔記錄著 "+fmt(held)+" 股，會一起刪掉。只是要換代碼的話，請按取消，直接改代碼那一格。":"")))return;
+    /* 同一代碼(不分大小寫)還有另一列時,持股是那一列的,不可以跟著刪 */
+    const twin=INST.filter(function(i){return i!==gone&&EG.duplicates([i,gone]).length})[0];
+    const keep=!!twin&&(twin.id===gone.id||!(S.units[twin.id]>0)),held=keep?0:S.units[gone.id]||0;
+    if(!confirm("刪除標的 "+(gone.id||"(空白)")+"?"+(held>0?"\n\n這一檔記錄著 "+fmt(held)+" 股，會一起刪掉。":"")))return;
     /* 持股必須一起刪:畫面是用 S.units[id]||0 畫的,殘留值會在同一代碼加回來時復活 */
-    if(gone.id&&last){delete S.units[gone.id];delete S.cost[gone.id]}
+    if(keep&&twin.id!==gone.id&&S.units[gone.id]>0){S.units[twin.id]=S.units[gone.id];if(S.cost[gone.id]!=null)S.cost[twin.id]=S.cost[gone.id]}
+    if(gone.id&&!(keep&&twin.id===gone.id)){delete S.units[gone.id];delete S.cost[gone.id]}
     INST.splice(+e.dataset.del,1);save();initUI();dropPlan();render(false);
   }});
   renderLog();renderWeights();
@@ -1067,7 +1069,7 @@ function render(mutate){
   }
   /* 原本只印日期,幾天前的要自己換算。月檢是拿真錢做決定,
      資料的新鮮度應該直接寫在臉上,不是埋在灰字裡讓人自己算。 */
-  const asof=(s.asof&&s.asof.spx)||null;
+  const asof=(s.asof&&s.asof.spx)?EG.oldestAsof(s):null;
   const days=asof?EG.staleDays(s,todayTPE()):null;
   /* 「4 天前」是週末造成的假警報:週五收盤的資料在週二看就是 4 個日曆天,
      但那段期間只有週一一個交易日,而且那就是最新的收盤價。使用者看到
@@ -1237,31 +1239,34 @@ async function applyPlan(plan,tag){
   for(const k in nc){if(nc[k]==null)delete S.cost[k];else S.cost[k]=nc[k]}
   S.cashTWD=c;
   /* 照單成交不是入出金:快照跟著換成下單後的樣子 */
-  S.seen=EG.snapshot(engCtx(),todayTPE());
+  S.seen=EG.snapshot(engCtx(),todayTPE(),S.seen&&S.seen.carry);
   const ok=save();
   initUI();toast(ok?"持倉紀錄已更新":"沒有存進瀏覽器，重新整理後會消失");log("一鍵套用:"+tag);
   await runCheck();
 }
-/* 價格差很多但股數沒變:多半是分割。真的是漲跌的話,由本人說了才放行 */
-function askJump(){
+/* 價格差很多:多半是分割。真的是漲跌的話,由本人逐檔說了才放行。
+   還有別的問題沒過時不問:那時的報價可能也是錯的 */
+function askJump(blockers){
   const s=EG.sinceLast(S.seen,engCtx());
-  if(!s||!s.jumps.length)return;
-  $("sugBox").insertAdjacentHTML("beforeend","<div style='display:flex;gap:10px;flex-wrap:wrap'><button class='sec' id='btnJumpOk'>股數沒錯，是真的漲跌</button></div>");
-  $("btnJumpOk").onclick=function(){
+  if(!s||!s.jumps.length||blockers.length!==s.jumps.length)return;
+  const j=s.jumps[0];
+  $("sugBox").insertAdjacentHTML("beforeend","<div style='display:flex;gap:10px;flex-wrap:wrap'><button class='sec' id='btnJumpOk'>"+esc(j.id)+" 沒有分割，是真的漲跌</button>"+(j.moved?"<button class='sec' id='btnJumpSplit'>"+esc(j.id)+" 有分割，股數已經改好</button>":"")+"</div>");
+  const done=function(split){return function(){
     if(syncTabs())return;
-    s.jumps.forEach(function(j){S.seen.pt[j.id]=j.to});
-    log("月檢:確認沒有分割——"+s.jumps.map(function(j){return j.id}).join("、"));runCheck();
-  };
+    S.seen=EG.answerJump(S.seen,j,split);
+    log("月檢:"+j.id+(split?" 有分割,股數已更新":" 沒有分割,是真的漲跌"));runCheck();
+  }};
+  $("btnJumpOk").onclick=done(false);if(j.moved)$("btnJumpSplit").onclick=done(true);
 }
 /* 總值的變化有一塊不是漲跌造成的。是轉帳就平移最高點,是買賣就照算;
    只有本人知道是哪一種,答完才給建議。回傳 true 代表正在等答案 */
 function askFlow(today){
   const s=EG.sinceLast(S.seen,engCtx());
-  if(!s||!s.ask)return false;
+  if(!s||!s.ask||!(S.peak>0))return false;
   const inn=s.flow>0,amt=fmt(Math.abs(s.flow));
-  setVerdict("先確認一件事","和上次月檢（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？","warn");
+  setVerdict("先確認一件事","和上次月檢（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
   $("sugBox").innerHTML="<div class='sug hold'>持股或現金還沒更新的話，先到「設定」改成和券商一樣，再按一次「執行月度檢查」。</div>"
-    +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
+    +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"（或更正記錯的數字）</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
   const done=function(moved){return function(){
     if(syncTabs())return;
     if(moved)S.peak=EG.peakAfterFlow(S.peak,s);
@@ -1293,7 +1298,7 @@ async function runCheck(){
       render(false);
       setVerdict("本月不下單","下面這幾道沒過。資料不完整時不猜，也不更新最高點與分層狀態。","warn");
       $("sugBox").innerHTML=blockers.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
-      askJump();
+      askJump(blockers);
       log("月檢中止:"+blockers.join(" / "));return;
     }
     if(S.seen){render(false);if(askFlow(today))return}
@@ -1306,7 +1311,9 @@ async function runCheck(){
       $("sugBox").innerHTML="";
       log("月檢:組合是空的，沒有可檢查的持倉");return;
     }
-    S.seen=EG.snapshot(engCtx(),today);
+    /* 沒問的小額差額留著累計 */
+    const since=EG.sinceLast(S.seen,engCtx());
+    S.seen=EG.snapshot(engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);
     const plan=makePlan(st);
     let html="";
     if(plan.hold){
@@ -1362,8 +1369,11 @@ $("btnAuto").onclick=async function(){
     if(blockers.length){
       setVerdict("暫不分配","下面這幾道沒過。資料不完整時不猜，沒有更動任何紀錄。","warn");
       $("sugBox").innerHTML=blockers.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
+      if(S.seen)askJump(blockers);
       go("today");log("自動分配中止:"+blockers.join(" / "));$("btnAuto").disabled=false;return;
     }
+    /* 套用之後快照會換新,所以沒確認過的轉帳要在這裡先問,不能從這條路繞過去 */
+    if(S.seen&&askFlow(todayTPE())){go("today");$("btnAuto").disabled=false;return}
     const cap=capNow();
     if(cap.v==null){toast(cap.why);$("btnAuto").disabled=false;return}
     const capTWD=cap.v;

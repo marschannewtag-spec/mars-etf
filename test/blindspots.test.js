@@ -119,6 +119,10 @@ describe("盲點 · 標的清單改壞時不給建議", () => {
     const r = del(["A", "A"], 1, true);
     a.strictEqual(r.inst.length, 1); a.strictEqual(r.S.units.A, 5000);
   });
+  it("只差大小寫的重複列:刪哪一列,持股都留在剩下的那一列", a => {
+    const x = del(["A", "a"], 0, true); a.strictEqual(x.S.units.a, 5000); a.strictEqual(x.S.units.A, undefined); a.strictEqual(x.S.cost.a, 1);
+    const y = del(["A", "a"], 1, true); a.strictEqual(y.S.units.A, 5000);
+  });
   it("刪除有持股的標的:先講會刪掉幾股;取消就什麼都不動", a => {
     a.match(del(["A"], 0, false).asked, /5000 股/);
     a.strictEqual(del(["A"], 0, false).S.units.A, 5000);
@@ -160,7 +164,7 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   it("買了股票卻忘了扣現金:要問", a => a.strictEqual(since({ units: { A: 6000, B: 3000 } }).ask, true));
   it("分割而股數沒改:擋下;改好股數就放行,而且不會誤認成入金", a => {
     const px = { A: 25, B: 100 };
-    a.deepStrictEqual(since({ prices: px }).jumps, [{ id: "A", from: 100, to: 25 }]);
+    a.deepStrictEqual(since({ prices: px }).jumps, [{ id: "A", from: 100, to: 25, moved: false }]);
     a.match(E.gateReasons(ctxOf({ prices: px, seen }), sig(), TODAY).join(), /A 的價格和上次月檢\(2026-11-25\)差太多:100 → 25/);
     const fixed = { prices: px, units: { A: 20000, B: 3000 }, seen };
     a.deepStrictEqual(E.gateReasons(ctxOf(fixed), sig(), TODAY), []);
@@ -174,6 +178,31 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     const r = E.sinceLast(seen, ctxOf({ inst: [INST[1]], units: { B: 3000 } }));
     a.strictEqual(r.flow, -5e5); a.strictEqual(r.ask, true);
   });
+  it("分割後只多買 10 股:股數不是整數倍,一樣要擋下", a => {
+    const r = since({ prices: { A: 25, B: 100 }, units: { A: 5010, B: 3000 } });
+    a.deepStrictEqual(r.jumps, [{ id: "A", from: 100, to: 25, moved: true }]);
+  });
+  it("分割(1 拆 4)又賣掉一部分轉走:回答有分割之後,轉走的錢仍要問", a => {
+    const now = { prices: { A: 25, B: 100 }, units: { A: 12500, B: 3000 } }, j = since(now).jumps[0];
+    const s = E.answerJump(seen, j, true), r = E.sinceLast(s, ctxOf(now));
+    a.deepStrictEqual(r.jumps, []); a.strictEqual(r.flow, -187500); a.strictEqual(r.ask, true);
+    a.strictEqual(seen.units.A, 5000, "原本的快照不可被改動");
+  });
+  it("沒有分割、真的腰斬又用帳戶現金加碼:回答之後不可生出假的轉帳", a => {
+    const now = { prices: { A: 50, B: 100 }, units: { A: 6000, B: 3000 }, cashTWD: 1.5e5 }, j = since(now).jumps[0];
+    a.strictEqual(E.sinceLast(E.answerJump(seen, j, false), ctxOf(now)).flow, 0);
+  });
+  it("每月 1.6% 的提領:單次不到門檻,累計超過就要問,而且最高點補足全部", a => {
+    let s = seen, cash = 2e5, asked = 0;
+    for (let m = 0; m < 2; m++) {
+      cash -= 16000; const r = E.sinceLast(s, ctxOf({ cashTWD: cash }));
+      if (r.ask) { asked = m + 1; a.ok(Math.abs(E.peakAfterFlow(1e6, r) - r.V1) < 1e-6, "" + E.peakAfterFlow(1e6, r)); }
+      s = E.snapshot(ctxOf({ cashTWD: cash }), TODAY, r.flow);
+    }
+    a.strictEqual(asked, 2);
+  });
+  it("同一頁不可以一邊說最新收盤、一邊說過期", a =>
+    a.ok(E.openDaysBehind(sig({ asof: { spx: "2026-12-22", vix: "2026-11-20" } }), TODAY) > 20));
   it("備份檔:帶快照的讀得進來,壞的快照整份拒絕,舊備份沒有這些欄位照樣可用", a => {
     const old = { units: { A: 1 }, peak: 5, cashTWD: 0 };
     a.strictEqual(E.validateImport(old), null);
@@ -209,8 +238,25 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: 100 });
     await c.runCheck();
     a.strictEqual(c.big, "本月不下單"); a.strictEqual(c.S.peak, 1e6); a.strictEqual(c.S.tierTc, P.BASE);
+    a.ok(!/btnJumpSplit/.test(c.nodes.sugBox.innerHTML), "股數沒改就不能說已改好");
     c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
     a.match(c.big, /本月要下/);
+  });
+  it("月檢:還有別的閘門沒過時,不給「沒有分割」的按鈕", async a => {
+    const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: null });
+    await c.runCheck(); a.ok(!/btnJumpOk/.test(c.nodes.sugBox.innerHTML)); a.strictEqual(c.S.seen.pt.A, 100);
+  });
+  it("月檢:兩檔同時跳動,一次只放行一檔", async a => {
+    const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: 50 });
+    await c.runCheck(); c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.big, "本月不下單"); a.strictEqual(c.S.seen.pt.A, 25); a.strictEqual(c.S.seen.pt.B, 100);
+  });
+  it("自動分配也要先問轉帳,不可從這條路繞過去", async a => {
+    const c = month({ units: { A: 2750, B: 1650 }, cashTWD: 1.1e5, seen });
+    c.INV = () => 0.8; c.sigBad = E.validateSignal; c.capNow = () => ({ v: 5.5e5 });
+    vm.runInContext(cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c);
+    c.nodes.btnAuto.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.big, "先確認一件事"); a.ok(!/btnApply/.test(c.nodes.sugBox.innerHTML)); a.strictEqual(c.S.seen.d, "2026-11-25");
   });
   it("月檢:舊存檔第一次照舊給建議,並記下快照", async a => {
     const c = month({ units: { A: 5000, B: 3000 } });
@@ -309,7 +355,7 @@ describe("盲點 · 資料不見之前要先說", () => {
   });
   it("監控停了網頁要講;週末與延到隔天不算", a => {
     a.strictEqual(E.monitorLag("2026-12-19 05:00", "2026-12-22"), 0); a.strictEqual(E.monitorLag("2026-12-19 05:00", "2026-12-23"), 0);
-    a.strictEqual(E.monitorLag("2026-12-18 23:04", "2026-12-23"), 5); a.strictEqual(E.monitorLag(undefined, TODAY), 0);
+    a.strictEqual(E.monitorLag("2026-12-17 23:04", "2026-12-23"), 6); a.strictEqual(E.monitorLag(undefined, TODAY), 0);
     const seen = [], node = () => { const n = el(); seen.push(n); return n; };
     const c = page({ marketLoadState: "ready", Q: { sig: sig(), hb: { checkedAt: "2026-10-01 16:20" } }, engCtx: () => ctxOf(), sigBad: E.validateSignal, document: { createElement: node } });
     vm.runInContext(cut("function renderHealth(){", '$("btnPrivacy").onclick'), c); c.renderHealth();

@@ -952,8 +952,9 @@
          指名 A 也不可以命中「標的A」裡的那個 A */
       var id = String(i.id);
       if (!/^[0-9A-Za-z]+$/.test(id)) return;   // 代碼不是英數就不拿來比對
-      var m = new RegExp("(^|[^0-9A-Za-z])" + id + "(?![0-9A-Za-z])").exec(src);
-      if (m) marks.push({ i: i, at: m.index + m[1].length });
+      /* 整股與零股、現股與定期定額會分成兩列,同一代碼要全部找出來 */
+      var re = new RegExp("(^|[^0-9A-Za-z])" + id + "(?![0-9A-Za-z])", "g"), m;
+      while ((m = re.exec(src))) marks.push({ i: i, at: m.index + m[1].length });
     });
     marks.sort(function (a, b) { return a.at - b.at; });
 
@@ -1083,6 +1084,21 @@
         cost: cost == null ? null : Math.round(cost), pnlPct: pnlPct,
         sure: sure, costSure: costSure
       };
+    });
+
+    /* 同一代碼的各列加總。只是又提到一次代碼(沒有股數也沒有市值)的不算一列;
+       有一列讀不齊就整檔標成需確認,不宣稱加總是對的 */
+    var byId = {};
+    rows = rows.filter(function (r) {
+      var f = byId[r.id];
+      if (!f) { byId[r.id] = r; return true; }
+      if (r.units == null && r.value == null) return false;
+      if (f.units == null && f.value == null) { Object.keys(r).forEach(function (k) { f[k] = r[k]; }); return false; }
+      f.sure = f.sure && r.sure; f.costSure = f.costSure && r.costSure;
+      f.units = (f.units || 0) + (r.units || 0); f.value = (f.value || 0) + (r.value || 0);
+      f.cost = f.cost == null || r.cost == null ? null : f.cost + r.cost;
+      f.pnlPct = f.cost > 0 ? f.value / f.cost - 1 : null;
+      return false;
     });
 
     /* 貼上的資料裡有、但設定頁沒有的代碼:那是漏記的持股,要講出來。

@@ -15,7 +15,13 @@ const WORKER = process.env.ETF_WORKER
   || "https://green-term-c0ddetf2x-worker.marschannewtag.workers.dev";
 const TIMEOUT = 20000;
 
-async function get(path) {
+/* 上游偶爾回 502。契約警報真的會響之後,單次抖動不該變成一則通知 */
+async function get(p) {
+  for (let n = 1; ; n++) {
+    try { return await once(p); } catch (e) { if (n >= 3) throw e; await new Promise(r => setTimeout(r, 1500 * n)); }
+  }
+}
+async function once(path) {
   const r = await fetch(WORKER + path, { signal: AbortSignal.timeout(TIMEOUT) });
   if (!r.ok) throw new Error(`${path} → HTTP ${r.status}`);
   return r.json();

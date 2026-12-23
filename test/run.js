@@ -23,6 +23,7 @@ require("./dataset.test.js");
 require("./ui-refresh.test.js");
 require("./ui-bugs.test.js");
 require("./robot.test.js");
+require("./blindspots.test.js");
 if (withContract) require("./contract.test.js");
 
 console.log("\x1b[1m三層攻守引擎 · 測試套件\x1b[0m");

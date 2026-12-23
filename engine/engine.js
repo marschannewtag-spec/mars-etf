@@ -414,7 +414,7 @@
       var v = o[nonNeg[n]];
       if (v != null && !(Number.isFinite(v) && v >= 0)) return nonNeg[n] + " 必須是非負數:" + v;
     }
-    if (o.seen != null && !seenOk(o.seen)) return "上次月檢的快照(seen)格式錯誤";
+    if (o.seen != null && !seenOk(o.seen)) return "上次檢查的快照(seen)格式錯誤";
     if (o.backupOn != null && !/^\d{4}-\d\d-\d\d$/.test(o.backupOn)) return "backupOn 必須是日期:" + o.backupOn;
     if (o.tierTc != null) {
       var lo = PARAMS.LADDER.reduce(function (m, a) { return Math.min(m, a[1]); }, PARAMS.BASE);
@@ -497,7 +497,7 @@
     return n;
   }
 
-  /* ── 和上次月檢比:分割與入出金 ─────────────────────────────────
+  /* ── 和上次檢查比:分割與入出金 ─────────────────────────────────
      最高點、回撤、分批加碼都只看「總值」,而總值會因為三件和市場無關的事改變:
      錢轉進轉出、ETF 分割、持股紀錄被更正。月檢通過時記下當時的持股與價格,
      下次先用「舊持股 × 新價格」算出沒有人動過的話該是多少,差額就是人為的部分。
@@ -525,7 +525,7 @@
   }
 
   /**
-   * @param seen 上次月檢的快照(snapshot)
+   * @param seen 上次檢查的快照(snapshot)
    * @returns null(沒有快照可比)或
    *   {d, jumps:[{id,from,to,moved}], gone:[已移出清單、只能用舊價估的代碼],
    *    V0:沒人動過的話該有的總值, V1:現在的總值, flow:差額(含之前累計的), ask:要不要先問}
@@ -611,7 +611,7 @@
     if (missing.length) out.push("報價缺失:" + missing.join("、"));
     var since = sinceLast(ctx.seen, ctx);
     ((since && since.jumps) || []).forEach(function (j) {
-      out.push(j.id + " 的價格和上次月檢(" + since.d + ")差太多:" + +j.from.toFixed(2) + " → " + +j.to.toFixed(2)
+      out.push(j.id + " 的價格和上次檢查(" + since.d + ")差太多:" + +j.from.toFixed(2) + " → " + +j.to.toFixed(2)
         + ",可能是 ETF 分割。" + (j.moved ? "請確認股數和券商一致" : "持股沒變,請先照券商庫存到「設定」更新股數"));
     });
     var stale = staleDays(signal, today);

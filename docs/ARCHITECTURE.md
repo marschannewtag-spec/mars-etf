@@ -56,7 +56,7 @@ node test/run.js    282 通過
 └──────────────────────────────────────────────────────────┘
 
 ┌─ ④ 本機 Node(測試)─────────────────────────────────────┐
-│  test/run.js → 7 個測試檔 282 項                         │
+│  test/run.js                                              │
 │  test/legacy.js 在 vm 沙箱載入凍結的舊實作當平價參照      │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -82,7 +82,7 @@ monitor/
   heartbeat.json    上次觀測到的市場狀態。只有市場資料,絕不含持倉。
 tools/
   serve.js          本機靜態伺服器。file:// 直接開會被 CORS 擋掉 fetch。
-test/               7 個測試檔 282 項 + harness + 凍結參照
+test/               測試 + harness + 凍結參照
 docs/               稽核、UI 檢討、搬機交接、本檔
 .github/workflows/
   ci.yml            四道關卡
@@ -106,7 +106,7 @@ docs/               稽核、UI 檢討、搬機交接、本檔
   → Q = {px, fx, sig, hb}
   → render() 畫面                          index.html:753
   → 按「執行月度檢查」→ runCheck()
-       → EG.gateReasons() 五道閘門          engine.js:447
+       → EG.gateReasons() 閘門,再問轉帳(askFlow)
        → EG.computeState()                  engine.js:506
        → EG.advanceTier() 推進峰值與分層     engine.js:492
        → makePlan() → EG.makePlan()         index.html:872 → engine.js:531
@@ -199,7 +199,7 @@ Node 走 `module.exports`。匯出清單在 `engine.js:1063-1075`。
 
 | 函式 | 行 | 職責 |
 |---|---|---|
-| `gateReasons` | 447 | 五道閘門。任一觸發即中止,**且不推進峰值與分層** |
+| `gateReasons` | 447 | 閘門。任一觸發即中止,**且不推進峰值與分層** |
 | `makePlan` | 531 | 本期計畫。三條路徑,見 §6 |
 | `allocateCash` | 621 | 加碼分配 |
 | `checkInvariants` | 682 | 不變量攔截。違反者不顯示 |
@@ -238,15 +238,20 @@ Node 走 `module.exports`。匯出清單在 `engine.js:1063-1075`。
 3. 都在帶內                → hold
 ```
 
-### 五道閘門(`gateReasons`,engine.js:447)
+### 閘門(`gateReasons`)
 
 | 閘門 | 條件 |
 |---|---|
 | 訊號無效 | `validateSignal` 回非空 |
 | 未設定標的 | `live(inst)` 為空 |
 | 報價缺失 | 任一有效標的沒有正報價 |
-| 資料過期 | `staleDays > STALE`(4 天,**數日曆天**) |
+| 資料過期 | `staleDays > STALE`(4 天,**數日曆天**,S&P 500 與 VIX 取較舊者) |
 | 匯率無效 | `fx` 非正數 |
+| 旗標矛盾 | `riskAgrees` 為 false |
+| 代碼重複、孤兒持股 | `duplicates`、`orphans` |
+| 疑似分割 | `sinceLast(seen)` 的 `jumps` |
+
+閘門之後還有一道詢問:總值變化有一塊不是漲跌造成的(`sinceLast().ask`),先問本人是不是轉帳。規則見 `CLAUDE.md`「已知行為」。
 
 **閘門不推進狀態。** 資料不完整時推進峰值,會把錯誤的低估值記成新峰值,
 污染之後所有回撤計算。
@@ -413,8 +418,7 @@ main(273)                          入口
 **扳機的條件解除走關閉,不開新 Issue。** 找不到原本那則就什麼都不做:
 你沒看到的觸發,解除不是新聞。
 
-**排程刻意不排整點。** 實測 61 次,中位晚 4h56m、最慢 11h39m、43% 超過 6 小時。
-整點是公開 repo 最壅塞的槽位,改成 08:17 UTC。
+**狀態類警報恢復後自動關閉,一則警報一個 Issue,延遲不影響每週回報。** 理由與數字見 `CLAUDE.md`「每日監控」。
 
 ---
 
@@ -425,7 +429,7 @@ test/run.js            入口。--contract 才打網路,--only 關鍵字篩 suit
 test/harness.js        極簡 describe/it/assert
 test/legacy.js         在 vm 沙箱載入凍結的舊實作
 
-檔案                  suite   項數   性質
+檔案                  suite   項數   性質(以下項數是 2026-11 的紀錄,現況跑 node test/run.js)
 golden.test.js            6     38   黃金案例:策略規格的可執行版本
 guards.test.js           27    165   防線:拿掉就會紅
 invariant.test.js         4     10   隨機情境下恆須成立的性質
@@ -435,6 +439,8 @@ dataset.test.js           3      8   D_RETS 的可重現與不可重現宣稱
 contract.test.js          4     13   Worker 端點(需網路,CI 不跑)
                                ───
                                282   離線 269 + 契約 13
+
+之後新增:robot.test.js、ui-bugs.test.js、blindspots.test.js(分割、轉帳、備份、監控可靠度)
 ```
 
 ### 防線怎麼寫:三面都要守

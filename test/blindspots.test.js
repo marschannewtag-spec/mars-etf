@@ -71,6 +71,11 @@ describe("盲點 · 拿掉就沒人發現的保險", () => {
     a.deepStrictEqual(levels({ CONTRACT_FAILED: "1" }), ["down", "contract-test"]);
     a.deepStrictEqual(levels({ CONTRACT_FAILED: "0" }), ["down"]);
   });
+  it("監控跑完,已恢復的狀態要寫進關閉清單", a => {
+    const closes = env => monitor(JSON.stringify({ riskFlag: false }), env).res.closes.map(x => x.title);
+    a.deepStrictEqual(closes({ CONTRACT_FAILED: "0" }), ["上游資料契約檢查失敗", "引擎測試失敗,監控暫停", "監控執行失敗"]);
+    a.ok(!closes({ CONTRACT_FAILED: "1" }).includes("上游資料契約檢查失敗"));
+  });
 });
 
 /* 從 index.html 取出真正上線的程式來執行。節點只做到測試用得到的程度 */
@@ -165,7 +170,7 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   it("分割而股數沒改:擋下;改好股數就放行,而且不會誤認成入金", a => {
     const px = { A: 25, B: 100 };
     a.deepStrictEqual(since({ prices: px }).jumps, [{ id: "A", from: 100, to: 25, moved: false }]);
-    a.match(E.gateReasons(ctxOf({ prices: px, seen }), sig(), TODAY).join(), /A 的價格和上次月檢\(2026-11-25\)差太多:100 → 25/);
+    a.match(E.gateReasons(ctxOf({ prices: px, seen }), sig(), TODAY).join(), /A 的價格和上次檢查\(2026-11-25\)差太多:100 → 25/);
     const fixed = { prices: px, units: { A: 20000, B: 3000 }, seen };
     a.deepStrictEqual(E.gateReasons(ctxOf(fixed), sig(), TODAY), []);
     a.strictEqual(since(fixed).ask, false); a.strictEqual(since(fixed).flow, 0);
@@ -241,6 +246,12 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     a.ok(!/btnJumpSplit/.test(c.nodes.sugBox.innerHTML), "股數沒改就不能說已改好");
     c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
     a.match(c.big, /本月要下/);
+  });
+  it("月檢:沒問的小額差額有留在存檔裡;問過之後歸零", async a => {
+    const c = month({ units: { A: 5000, B: 3000 }, cashTWD: 184000, seen });
+    await c.runCheck(); a.notStrictEqual(c.big, "先確認一件事"); a.strictEqual(c.S.seen.carry, -16000);
+    c.S.cashTWD = 168000; await c.runCheck(); a.strictEqual(c.big, "先確認一件事");
+    c.nodes.btnFlowYes.onclick(); await new Promise(r => setTimeout(r, 5)); a.strictEqual(c.S.seen.carry, 0);
   });
   it("月檢:還有別的閘門沒過時,不給「沒有分割」的按鈕", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: null });

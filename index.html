@@ -537,7 +537,7 @@ body.private #view-robot .rb-private{display:none}
       <div><label>00653L 扳機</label><b id="vTrip" style="font-size:var(--fs-body)">—</b><small id="vTripSub">Brent&gt;90 且 INR&gt;96</small></div>
     </div>
   </div>
-  <details class="guide"><summary>月檢與成交核對清單</summary><ol class="checklist"><li>先更新完整庫存、成本與台幣／美元現金；轉入轉出資金後檢查峰值。</li><li>確認資料日期與健康摘要，再執行月度檢查。</li><li>至券商核對買賣方向、股數、溢價與可用資金；此頁不送單。</li><li>成交後依實際股數與剩餘現金校正；未成交不要套用。最後到備份與進階匯出備份。</li></ol></details>
+  <details class="guide"><summary>月檢與成交核對清單</summary><ol class="checklist"><li>先更新完整庫存、成本與台幣／美元現金；錢有轉進轉出時，月檢會先問你一句。</li><li>確認資料日期與健康摘要，再執行月度檢查。</li><li>至券商核對買賣方向、股數、溢價與可用資金；此頁不送單。</li><li>成交後依實際股數與剩餘現金校正；未成交不要套用。最後到備份與進階匯出備份。</li></ol></details>
   <details class="guide"><summary>怎麼看風險旗標、2 倍是什麼意思</summary>
   <div class="context-grid">
     <section class="card"><h2>如何解讀風險旗標</h2><p>正常期表示策略允許檢查配置，不代表市場安全。趨勢、波動與持倉偏離共同決定本月動作；以執行月度檢查的結果為準。</p></section>
@@ -679,7 +679,7 @@ body.private #view-robot .rb-private{display:none}
     </div>
 
     <div class="sec-row">
-      <div class="lab"><b>進階</b>資料來源決定風險旗標;重設峰值用於大額入金、錢轉出去或 ETF 分割後。</div>
+      <div class="lab"><b>進階</b>資料來源決定風險旗標;重設峰值會把最高點從現在重新算起；轉帳和分割月檢會自己問，平常用不到。</div>
       <div class="card">
         <label for="cfgW">資料來源(Cloudflare Worker 網址)</label><input id="cfgW">
         <div style="margin-top:20px"><button class="sec" id="btnResetPeak">重設峰值 / 分層</button></div>
@@ -1264,7 +1264,7 @@ function askFlow(today){
   const s=EG.sinceLast(S.seen,engCtx());
   if(!s||!s.ask||!(S.peak>0))return false;
   const inn=s.flow>0,amt=fmt(Math.abs(s.flow));
-  setVerdict("先確認一件事","和上次月檢（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
+  setVerdict("先確認一件事","和上次檢查（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
   $("sugBox").innerHTML="<div class='sug hold'>持股或現金還沒更新的話，先到「設定」改成和券商一樣，再按一次「執行月度檢查」。</div>"
     +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"（或更正記錯的數字）</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
   const done=function(moved){return function(){
@@ -1735,7 +1735,7 @@ async function applyParsed(){
       "<div class='sug block'>剛才有 "+nz+" 檔歸零，組合總值跟著掉了,"
       +"目前距最高點 "+$("heroDd").textContent+"。<b>那不一定是市場下跌。</b>"
       +"如果那幾檔是賣掉的、錢還在帳戶裡，請到設定頁的「手動校正」把現金填上;"
-      +"錢已經轉出去了，才到「備份與進階」按「重設峰值 / 分層」。"
+      +"錢已經轉出去了，等月檢問「這筆錢是轉出去的嗎」時答「是」；沒有問的話，到「備份與進階」按「重設峰值 / 分層」。"
       +"兩件都不做的話,App 會把這段當成回撤，並據此建議分批加碼。</div>");
   }
 }

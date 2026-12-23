@@ -34,6 +34,18 @@ describe("盲點 · 拿掉就沒人發現的保險", () => {
     a.match(E.signalDoubt(sig(), day(P.STALE + 1)), /過期/);
   });
 
+  it("VIX 停在上個月:不可當成現在沒有恐慌", a => {
+    const s = d => sig({ asof: { spx: "2026-12-22", vix: d } }), why = d => E.gateReasons(ctx, s(d), TODAY).join();
+    a.match(why("2026-11-20"), /市場資料過期 33 天\(最新只到 2026-11-20\)/);
+    a.match(E.signalDoubt(s("2026-11-20"), TODAY), /過期/, "燈號也不可顯示成正常期");
+    a.match(why("壞掉的日期"), /無法判斷是否過期/);
+    a.strictEqual(why("2026-12-23"), "", "VIX 比 S&P 500 新是盤中的常態");
+    a.strictEqual(why(undefined), "", "來源沒給 VIX 日期時照舊");
+    const r = require("../monitor/check.js").evaluate({ riskFlag: false, tripwireArmed: false }, { ok: true, at: "x", fx: 33, signal: s("2026-11-20") }, TODAY);
+    a.deepStrictEqual(r.alerts.map(x => x.level), ["stale"], "監控也要通知");
+    a.match(r.alerts[0].detail, /2026-11-20/);
+  });
+
   /* 真的把監控程式跑起來。Worker 指到沒人聽的本機埠,不連外網 */
   const monitor = (heartbeat, env) => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), "mars-monitor-"));

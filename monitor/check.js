@@ -132,7 +132,7 @@ function evaluate(prev, obs, today) {
     /* 標題不可含天數:天數每天加一會讓標題每天不同,去重永遠對不上,
        上游停更七天就開七個 Issue。天數放內文,標題保持固定。 */
     push("stale", "市場資料過期",
-      `最新資料日期 ${sig.asof.spx},已過期 ${stale} 天,超過 ${E.PARAMS.STALE} 天門檻。\n\n`
+      `最新資料日期 ${E.oldestAsof(sig)},已過期 ${stale} 天,超過 ${E.PARAMS.STALE} 天門檻。\n\n`
       + "配置台會中止月檢並拒絕更新峰值與分層狀態。上游可能停更。");
   }
 

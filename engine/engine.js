@@ -441,10 +441,16 @@
     return staleDays(s, today) > P.STALE ? "市場資料過期" : "";
   }
 
+  /** 市場資料裡最舊的那個日期。風險燈號要 S&P 500 和 VIX 都新才算數;來源沒給 VIX 日期時只看前者 */
+  function oldestAsof(s) {
+    var a = s.asof;
+    return a.vix != null && !(Date.parse(a.vix) >= Date.parse(a.spx)) ? a.vix : a.spx;
+  }
+
   /** 市場資料延遲天數。today 為 YYYY-MM-DD 字串 */
   function staleDays(s, today) {
     if (!s || !s.asof || !s.asof.spx) return Infinity;
-    var d = Math.floor((Date.parse(today) - Date.parse(s.asof.spx)) / 864e5);
+    var d = Math.floor((Date.parse(today) - Date.parse(oldestAsof(s))) / 864e5);
     return Number.isFinite(d) ? d : Infinity;
   }
 
@@ -502,7 +508,7 @@
     var stale = staleDays(signal, today);
     if (stale > P.STALE) {
       out.push(Number.isFinite(stale)
-        ? "市場資料過期 " + stale + " 天(最新只到 " + signal.asof.spx + ")"
+        ? "市場資料過期 " + stale + " 天(最新只到 " + oldestAsof(signal) + ")"
         : "市場資料沒有日期,無法判斷是否過期");
     }
     if (!isPos(ctx.fx)) out.push("匯率無效");
@@ -1138,7 +1144,7 @@
     allocateCash: allocateCash, parseBrokerPaste: parseBrokerPaste,
     tierTarget: tierTarget, advanceTier: advanceTier, computeState: computeState,
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
-    validateImport: validateImport, staleDays: staleDays, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
+    validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants

@@ -215,6 +215,8 @@
   function pnlOf(i, units, cost, prices, fx) {
     var v = valueTWD(i, units, prices, fx);
     var c = (cost && cost[i.id] != null) ? +cost[i.id] : null;
+    /* 0 股就沒有「未實現」損益。手動把股數改成 0 時成本還留著,不可算成賠光 */
+    if (!((units && units[i.id]) > 0)) c = null;
     if (v == null || c == null || !Number.isFinite(c)) {
       return { cost: Number.isFinite(c) ? c : null, value: v, pnl: null, pct: null };
     }

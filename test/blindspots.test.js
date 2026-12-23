@@ -345,6 +345,17 @@ describe("盲點 · 監控自己的可靠度", () => {
     const [, m, h] = /- cron: "(\d+) (\d+) \* \* 1-5"/.exec(wf);
     a.deepStrictEqual(M.SLOT_UTC, [+h, +m], "排程改了,這裡也要跟著改");
   });
+  /* 2026-12-08:契約檢查 10 項失敗,步驟卻顯示成功——管線的結果碼是最後一個指令(tee)的 */
+  it("用 tee 留紀錄的步驟都要開 pipefail,否則失敗會被蓋成成功", a => {
+    const steps = wf.split(/\n      - /).filter(x => /\| tee /.test(x));
+    a.strictEqual(steps.length, 2);
+    steps.forEach(x => a.match(x, /\n        shell: bash\n|set -euo pipefail/));
+  });
+  it("一則警報一個 Issue;沒被通知過的失敗也要開 Issue", a => {
+    a.ok(!/\.alerts\[0\]/.test(wf.replace(/^\s*#.*$/gm, ""))); a.match(wf, /\.alerts\[\$k\]\.title/);
+    a.match(wf, /if: failure\(\) && steps\.selftest\.outcome != 'failure'/);
+    M.WORKFLOW_TITLES.forEach(t => a.ok(wf.includes('TITLE="' + t + '"'), "標題要一致才關得掉:" + t));
+  });
   it("Worker 偶爾回 502:重試後照常完成;一直失敗才通知", async a => {
     const http = require("http"), { spawn } = require("child_process");
     let bad = 2; const srv = http.createServer((q, r) => {

@@ -11,8 +11,9 @@ name: 每日監控
 on:
   schedule:
     # 08:17 UTC = 台北 16:17,台股收盤後。台灣無日光節約時間。
-    # 刻意不用整點:實測 61 次排程中位延遲 4 小時 56 分、最長 11 小時 39 分,
-    # 整點是公開 repo 排程最壅塞的槽位。改成奇數分鐘後需觀察一兩週確認有改善。
+    # 刻意不用整點。但延遲沒有改善,反而變長:11-03 改成這個時間之前 62 次中位 5.1 小時,
+    # 之後 35 次中位 9.7 小時、最長 21.6 小時(2026-12-23 重算)。所以判斷一律看排定的
+    # 那一天(check.js 的 slotDay),不看實際執行的時間。改這裡要同步改 SLOT_UTC。
     - cron: "17 8 * * 1-5"
   workflow_dispatch:        # 可手動觸發
     inputs:
@@ -48,6 +49,8 @@ jobs:
         # 失敗必須自己變成一則通知,不能只是靜靜地讓 job 紅掉。
         id: selftest
         continue-on-error: true
+        # 要寫 shell: bash 才有 pipefail。省略時是 bash -e,測試失敗會被 tee 蓋成成功
+        shell: bash
         run: node test/run.js 2>&1 | tee /tmp/selftest.log
 
       - name: 引擎測試失敗 → 通知並中止
@@ -83,6 +86,7 @@ jobs:
         # 需連網,上游抖動不該讓監控中止——失敗轉為通知
         id: contract
         continue-on-error: true
+        shell: bash
         run: node test/run.js --contract --only 資料契約 2>&1 | tee /tmp/contract.log
 
       - name: 執行監控
@@ -128,17 +132,18 @@ jobs:
         run: |
           set -euo pipefail
           COUNT=$(jq '.alerts | length' monitor/result.json)
-          # 以最高優先的那則作為標題
-          TITLE=$(jq -r '.alerts[0].title' monitor/result.json)
           DATE=$(jq -r '.at' monitor/result.json)
-
+          # 一則警報一個 Issue。原本全部塞進第一則的標題底下:資料過期和風險期開始同一天時,
+          # 手機只看得到「市場資料過期」,之後也找不到「風險期開始」那則來關閉。
+          for k in $(seq 0 $((COUNT - 1))); do
+          TITLE=$(jq -r ".alerts[$k].title" monitor/result.json)
           {
-            jq -r '.alerts[] | "## " + .title + "\n\n" + .detail + "\n"' monitor/result.json
+            jq -r ".alerts[$k] | \"## \" + .title + \"\n\n\" + .detail + \"\n\"" monitor/result.json
             echo "---"
             echo ""
             echo "### 目前市場狀態"
             echo ""
-            jq -r '.state | to_entries[] | "- **" + .key + "**: " + (.value|tostring)' monitor/result.json
+            jq -r '.state // {} | to_entries[] | "- **" + .key + "**: " + (.value|tostring)' monitor/result.json
             echo ""
             echo "---"
             echo ""
@@ -163,8 +168,9 @@ jobs:
             echo "已於 Issue #$EXISTING 補充留言"
           else
             gh issue create --title "[$DATE] $TITLE" --body-file /tmp/body.md
-            echo "已開立新 Issue($COUNT 則警報)"
+            echo "已開立新 Issue($TITLE)"
           fi
+          done
 
       - name: 更新心跳
         # 演練不寫心跳,避免污染下一次真實比對
@@ -183,3 +189,23 @@ jobs:
           # 而紅掉不會變成通知(通知步驟在前面),當天的監控就靜靜失敗了。
           git pull --rebase -q origin main
           git push
+
+      - name: 其他步驟出錯 → 通知
+        # 監控程式當掉、心跳檔損毀、推送失敗都只會讓這次執行變紅,不會有人知道
+        if: failure() && steps.selftest.outcome != 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="監控執行失敗"
+          {
+            echo "每日監控中途出錯,今天的檢查可能沒有完成。恢復正常後本則會自動關閉。"
+            echo ""
+            echo "紀錄:$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > /tmp/failed.md
+          EXISTING=$(gh issue list --state open --limit 100 --json number,title | jq -r --arg t "$TITLE" '[.[] | select(.title | endswith($t))][0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body-file /tmp/failed.md
+          else
+            gh issue create --title "[$(date -u -d '+8 hours' '+%Y-%m-%d %H:%M')] $TITLE" --body-file /tmp/failed.md
+          fi

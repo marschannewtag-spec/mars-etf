@@ -830,7 +830,9 @@ document.querySelectorAll("[data-v]").forEach(function(a){
 });
 /* 「手動校正持有數」的欄位以標的代碼為 key,只有代碼變動時才需要重建 */
 function renderUnits(){
-  $("unitBox").innerHTML=LIVE().map(function(i){return '<div><label for="u_'+esc(i.id)+'">'+esc(i.id)+' <span class="unit">'+esc(i.name)+'</span></label><input id="u_'+esc(i.id)+'" inputmode="numeric" min="0" data-u="'+esc(i.id)+'" type="number" value="'+(S.units[i.id]||0)+'"></div>'}).join("");
+  /* 改過代碼的舊持股也要列出來,否則那幾股看不到也改不掉 */
+  const lost=EG.orphans({inst:INST,units:S.units}).map(function(k){return{id:k,name:"不在標的清單"}});
+  $("unitBox").innerHTML=LIVE().concat(lost).map(function(i){return '<div><label for="u_'+esc(i.id)+'">'+esc(i.id)+' <span class="unit">'+esc(i.name)+'</span></label><input id="u_'+esc(i.id)+'" inputmode="numeric" min="0" data-u="'+esc(i.id)+'" type="number" value="'+(S.units[i.id]||0)+'"></div>'}).join("");
 }
 /* 把相對權重換算成實際佔比。除以總和、扣掉基準現金——兩步都是引擎的
    targetWeight 在做的事,這裡只是把同一個函式的結果印出來,不另算一次。 */
@@ -892,9 +894,11 @@ function initUI(){
   })});
   $("instBox").querySelectorAll("[data-del]").forEach(function(e){e.onclick=function(){
     const gone=INST[+e.dataset.del];
-    if(!confirm("刪除標的 "+(gone.id||"(空白)")+"?"))return;
+    /* 同一代碼還有另一列時,持股是那一列的,不可以跟著刪 */
+    const last=!INST.some(function(i){return i!==gone&&i.id===gone.id}),held=last?S.units[gone.id]||0:0;
+    if(!confirm("刪除標的 "+(gone.id||"(空白)")+"?"+(held>0?"\n\n這一檔記錄著 "+fmt(held)+" 股，會一起刪掉。只是要換代碼的話，請按取消，直接改代碼那一格。":"")))return;
     /* 持股必須一起刪:畫面是用 S.units[id]||0 畫的,殘留值會在同一代碼加回來時復活 */
-    if(gone.id){delete S.units[gone.id];delete S.cost[gone.id]}
+    if(gone.id&&last){delete S.units[gone.id];delete S.cost[gone.id]}
     INST.splice(+e.dataset.del,1);save();initUI();dropPlan();render(false);
   }});
   renderLog();renderWeights();

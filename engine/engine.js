@@ -480,6 +480,20 @@
     return n;
   }
 
+  /** 有股數、卻不在標的清單裡的代碼。改代碼會留下這種持股:總值會少算,看起來像大跌 */
+  function orphans(ctx) {
+    var own = {};
+    live(ctx.inst).forEach(function (i) { own[i.id] = true; });
+    return Object.keys(ctx.units || {}).filter(function (k) { return ctx.units[k] > 0 && !own[k]; });
+  }
+
+  /** 重複出現的代碼(不分大小寫)。同一筆持股會被算兩次,同一張訂單也會列兩次 */
+  function duplicates(inst) {
+    var n = {};
+    live(inst).forEach(function (i) { var k = String(i.id).trim().toUpperCase(); n[k] = (n[k] || 0) + 1; });
+    return Object.keys(n).filter(function (k) { return n[k] > 1; });
+  }
+
   /**
    * 月檢閘門:回傳中止原因清單(空陣列 = 可繼續)。
    *
@@ -501,6 +515,12 @@
       out.push("風險旗標與原始指標不一致:來源說" + (signal.risk_flag ? "風險期" : "正常期") + ",S&P 500 與 VIX 算出來卻相反");
     }
     if (!list.length) out.push("尚未設定任何標的(請至設定頁填入代碼)");
+    var dup = duplicates(ctx.inst), lost = orphans(ctx);
+    if (dup.length) out.push("標的代碼重複:" + dup.join("、") + "(請到「設定」的目標配置刪掉多的那一列)");
+    if (lost.length) {
+      out.push("有持股不在標的清單裡:" + lost.map(function (k) { return k + " " + ctx.units[k] + " 股"; }).join("、")
+        + "(請到「設定」把代碼加回清單,或在手動校正把股數改成 0)");
+    }
     var missing = list.filter(function (i) {
       return !isPos(ctx.prices ? ctx.prices[i.id] : null);
     }).map(function (i) { return i.id; });
@@ -1146,7 +1166,7 @@
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
     validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, auditWeights: auditWeights,
-    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
+    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

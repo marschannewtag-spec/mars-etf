@@ -2,7 +2,9 @@
 /* 第三輪(2026-12-23)找到的盲點。前半是「拿掉這行、其他測試仍全過」的保險,後半是修正的重現。 */
 const { describe, it } = require("./harness.js");
 const fs = require("fs"), os = require("os"), path = require("path"), { spawnSync } = require("child_process");
+const vm = require("vm");
 const E = require("../engine/engine.js");
+const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8").replace(/\r\n/g, "\n");
 const P = E.PARAMS, ROOT = path.join(__dirname, "..");
 
 const TODAY = "2026-12-23";
@@ -68,5 +70,58 @@ describe("盲點 · 拿掉就沒人發現的保險", () => {
     const levels = env => monitor(prev, env).res.alerts.map(x => x.level);
     a.deepStrictEqual(levels({ CONTRACT_FAILED: "1" }), ["down", "contract-test"]);
     a.deepStrictEqual(levels({ CONTRACT_FAILED: "0" }), ["down"]);
+  });
+});
+
+/* 從 index.html 取出真正上線的程式來執行。節點只做到測試用得到的程度 */
+function cut(from, to) {
+  const a = html.indexOf(from), b = html.indexOf(to, a + 1);
+  if (a < 0 || b < 0) throw new Error("index.html 找不到片段:" + (a < 0 ? from : to));
+  return html.slice(a, b);
+}
+function el(o) {
+  return Object.assign({ textContent: "", innerHTML: "", value: "", className: "", disabled: false, hidden: false, style: {}, dataset: {}, on: {},
+    addEventListener(t, f) { this.on[t] = f; }, querySelectorAll: () => [], replaceChildren() { this.innerHTML = ""; }, append() {},
+    insertAdjacentHTML(w, h) { this.innerHTML += h; } }, o);
+}
+function page(extra) {
+  const nodes = {}, $ = id => nodes[id] || (nodes[id] = el());
+  return vm.createContext(Object.assign({ $, nodes, EG: E, P, fin: E.isPos, todayTPE: () => TODAY, esc: String, fmt: String, said: [], logs: [],
+    toast(m) { this.said.push(m); }, log() {}, setTimeout, clearTimeout, console, dropPlan() {}, render() {}, save: () => true, syncTabs() {} }, extra));
+}
+
+describe("盲點 · 標的清單改壞時不給建議", () => {
+  it("同一代碼兩列:持股會算兩次、訂單列兩次,要擋下", a => {
+    const inst = [{ id: "A", tgt: 0.25, src: "tw" }, { id: " a", tgt: 0.25, src: "tw" }, INST[1]];
+    a.match(E.gateReasons(ctxOf({ inst, prices: { A: 100, " a": 100, B: 100 } }), sig(), TODAY).join(), /標的代碼重複:A/);
+  });
+  it("改了代碼、舊持股還掛著:總值少一半卻不是下跌,要擋下並說出是哪一檔幾股", a => {
+    const c = ctxOf({ inst: [{ id: "C", tgt: 0.5, src: "tw" }, INST[1]], prices: { C: 100, B: 100 } });
+    a.match(E.gateReasons(c, sig(), TODAY).join(), /不在標的清單裡:A 5000 股/);
+    c.units.A = 0;
+    a.deepStrictEqual(E.gateReasons(c, sig(), TODAY), [], "改成 0 就放行");
+  });
+  it("看不到的舊持股要出現在手動校正裡", a => {
+    const c = page({ LIVE: () => [INST[1]], INST: [INST[1]], S: { units: { A: 5000, B: 3000, Z: 0 } } });
+    vm.runInContext(cut("function renderUnits(){", "/* 把相對權重換算"), c); c.renderUnits();
+    a.match(c.nodes.unitBox.innerHTML, /data-u="A" type="number" value="5000"/);
+    a.ok(!/data-u="Z"/.test(c.nodes.unitBox.innerHTML), "0 股的不必列");
+  });
+  const del = (ids, at, yes) => {
+    const inst = ids.map(id => ({ id })), btn = el({ dataset: { del: String(at) } }), asked = [];
+    const c = page({ INST: inst, S: { units: { A: 5000 }, cost: { A: 1 } }, renderUnits() {}, renderLog() {}, renderWeights() {},
+      confirm(m) { asked.push(m); return yes; } });
+    c.nodes.instBox = el({ querySelectorAll: q => q === "[data-del]" ? [btn] : [] });
+    vm.runInContext(cut("function initUI(){", "function readUI(){"), c); c.initUI(); btn.onclick();
+    return { inst, S: c.S, asked: asked[0] };
+  };
+  it("刪掉重複的那一列,持股要留著", a => {
+    const r = del(["A", "A"], 1, true);
+    a.strictEqual(r.inst.length, 1); a.strictEqual(r.S.units.A, 5000);
+  });
+  it("刪除有持股的標的:先講會刪掉幾股;取消就什麼都不動", a => {
+    a.match(del(["A"], 0, false).asked, /5000 股/);
+    a.strictEqual(del(["A"], 0, false).S.units.A, 5000);
+    a.strictEqual(del(["A"], 0, true).S.units.A, undefined);
   });
 });

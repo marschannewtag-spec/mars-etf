@@ -85,9 +85,9 @@ function el(o) {
     insertAdjacentHTML(w, h) { this.innerHTML += h; } }, o);
 }
 function page(extra) {
-  const nodes = {}, $ = id => nodes[id] || (nodes[id] = el());
-  return vm.createContext(Object.assign({ $, nodes, EG: E, P, fin: E.isPos, todayTPE: () => TODAY, esc: String, fmt: String, said: [], logs: [],
-    toast(m) { this.said.push(m); }, log() {}, setTimeout, clearTimeout, console, dropPlan() {}, render() {}, save: () => true, syncTabs() {} }, extra));
+  const nodes = {}, said = [], $ = id => nodes[id] || (nodes[id] = el());
+  return vm.createContext(Object.assign({ $, nodes, EG: E, P, fin: E.isPos, todayTPE: () => TODAY, esc: String, fmt: String, said, logs: [],
+    toast(m) { said.push(m); }, log() {}, setTimeout, clearTimeout, console, dropPlan() {}, render() {}, save: () => true, syncTabs() {} }, extra));
 }
 
 describe("盲點 · 標的清單改壞時不給建議", () => {
@@ -123,5 +123,119 @@ describe("盲點 · 標的清單改壞時不給建議", () => {
     a.match(del(["A"], 0, false).asked, /5000 股/);
     a.strictEqual(del(["A"], 0, false).S.units.A, 5000);
     a.strictEqual(del(["A"], 0, true).S.units.A, undefined);
+  });
+});
+
+describe("盲點 · 入出金與分割不是漲跌", () => {
+  const base = ctxOf(), seen = E.snapshot(base, "2026-11-25");
+  const since = o => E.sinceLast(seen, ctxOf(o));
+
+  it("什麼都沒變,或只有市場漲跌:不問", a => {
+    a.strictEqual(since({}).flow, 0); a.strictEqual(since({}).ask, false);
+    const r = since({ prices: { A: 70, B: 88 }, fx: 31 });
+    a.ok(Math.abs(r.flow) < 1e-6); a.strictEqual(r.ask, false); a.deepStrictEqual(r.jumps, []);
+  });
+  it("沒有快照(舊存檔)或快照壞掉:當作沒有,不擋也不問", a => {
+    [undefined, null, {}, { d: "x" }, Object.assign({}, seen, { pt: { A: "1" } }), Object.assign({}, seen, { cashTWD: -1 }), Object.assign({}, seen, { units: [1] })]
+      .forEach(s => a.strictEqual(E.sinceLast(s, base), null));
+    a.deepStrictEqual(E.gateReasons(base, sig(), TODAY), []);
+  });
+  it("市場沒跌、轉走 45 萬:要先問;說是轉帳,回撤維持 0,不會叫人加碼", a => {
+    const c = { units: { A: 2750, B: 1650 }, cashTWD: 1.1e5 }, r = since(c);
+    a.strictEqual(r.flow, -4.5e5); a.strictEqual(r.ask, true);
+    const peak = E.peakAfterFlow(1e6, r), adv = E.advanceTier(5.5e5, { peak, tierTc: P.BASE });
+    a.strictEqual(peak, 5.5e5); a.strictEqual(adv.tierTc, P.BASE);
+    a.ok(E.advanceTier(5.5e5, { peak: 1e6, tierTc: P.BASE }).tierTc < P.BASE, "對照:不平移的話會動用現金加碼");
+  });
+  it("真的跌 42% 之後轉進 60 萬:回撤不可被洗掉", a => {
+    const r = since({ prices: { A: 50, B: 40 }, cashTWD: 8e5 }), V = r.V1;
+    a.strictEqual(r.flow, 6e5);
+    const before = r.V0 / 1e6 - 1, after = V / E.peakAfterFlow(1e6, r) - 1;
+    a.ok(Math.abs(before - after) < 1e-12, before + " vs " + after);
+  });
+  it("照建議換股、照單成交:不問", a => {
+    a.strictEqual(since({ units: { A: 4000, B: 4000 } }).ask, false);
+    a.strictEqual(since({ units: { A: 4000, B: 4000 }, cashTWD: 1.95e5 }).ask, false, "手續費等級的差額不問");
+  });
+  it("買了股票卻忘了扣現金:要問", a => a.strictEqual(since({ units: { A: 6000, B: 3000 } }).ask, true));
+  it("分割而股數沒改:擋下;改好股數就放行,而且不會誤認成入金", a => {
+    const px = { A: 25, B: 100 };
+    a.deepStrictEqual(since({ prices: px }).jumps, [{ id: "A", from: 100, to: 25 }]);
+    a.match(E.gateReasons(ctxOf({ prices: px, seen }), sig(), TODAY).join(), /A 的價格和上次月檢\(2026-11-25\)差太多:100 → 25/);
+    const fixed = { prices: px, units: { A: 20000, B: 3000 }, seen };
+    a.deepStrictEqual(E.gateReasons(ctxOf(fixed), sig(), TODAY), []);
+    a.strictEqual(since(fixed).ask, false); a.strictEqual(since(fixed).flow, 0);
+  });
+  it("反分割(併股)同樣擋下;一般大跌四成不擋", a => {
+    a.strictEqual(since({ prices: { A: 500, B: 100 } }).jumps.length, 1);
+    a.strictEqual(since({ prices: { A: 60, B: 60 } }).jumps.length, 0);
+  });
+  it("刪掉有持股的標的:少掉的那塊要問", a => {
+    const r = E.sinceLast(seen, ctxOf({ inst: [INST[1]], units: { B: 3000 } }));
+    a.strictEqual(r.flow, -5e5); a.strictEqual(r.ask, true);
+  });
+  it("備份檔:帶快照的讀得進來,壞的快照整份拒絕,舊備份沒有這些欄位照樣可用", a => {
+    const old = { units: { A: 1 }, peak: 5, cashTWD: 0 };
+    a.strictEqual(E.validateImport(old), null);
+    a.strictEqual(E.validateImport(Object.assign({ seen, backupOn: "2026-12-01" }, old)), null);
+    a.match(E.validateImport(Object.assign({ seen: { d: "2026-12-01" } }, old)), /快照/);
+    a.match(E.validateImport(Object.assign({ backupOn: "<b>" }, old)), /日期/);
+  });
+
+  /* 真正上線的月檢流程,從按下按鈕跑到出建議 */
+  const month = (S, prices) => {
+    S = JSON.parse(JSON.stringify(S)); const c = page({ S: Object.assign({ cost: {}, prem: {}, log: [], cashTWD: 2e5, cashUSD: 0, tierTc: P.BASE, peak: 1e6 }, S), INST, LIVE: () => INST, Q: {}, marketLoadState: "idle",
+      readUI() {}, renderHealth() {}, initUI() {}, go() {}, confirm: () => true, save: () => true, renderLog() {}, asks: 0 });
+    c.log = m => c.logs.push(m); c.setVerdict = (b, s) => { c.big = b; c.sub = s; };
+    c.fetchAll = async () => { c.Q = { sig: sig(), px: prices || { A: 100, B: 100 }, fx: 33 }; c.marketLoadState = "ready"; };
+    c.totals = () => E.totals(c.engCtx()); c.pxTWD = i => E.priceTWD(i, c.Q.px, c.Q.fx);
+    c.render = mutate => { const t = c.totals(); if (mutate) Object.assign(c.S, E.advanceTier(t.V, c.S)); return E.computeState(c.engCtx(), { peak: c.S.peak, tierTc: c.S.tierTc, signal: c.Q.sig }); };
+    vm.runInContext(cut("function engCtx(){", "/* 「總投入金額」原本") + cut("/* 引擎回傳結構化訂單", '$("btnCheck").onclick=runCheck'), c);
+    return c;
+  };
+  it("月檢:轉走錢之後先問,不給訂單、不動最高點;回答轉帳之後結論是無動作", async a => {
+    const c = month({ units: { A: 2750, B: 1650 }, cashTWD: 1.1e5, seen });
+    await c.runCheck();
+    a.strictEqual(c.big, "先確認一件事"); a.match(c.sub, /少了約 450000 元/); a.ok(!/買入|賣出/.test(c.nodes.sugBox.innerHTML)); a.strictEqual(c.S.peak, 1e6);
+    c.nodes.btnFlowYes.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.big, "本月無動作"); a.strictEqual(c.S.peak, 5.5e5); a.strictEqual(c.S.seen.d, TODAY);
+  });
+  it("月檢:回答不是轉帳,最高點不動,照原本的規則走", async a => {
+    const c = month({ units: { A: 2750, B: 1650 }, cashTWD: 1.1e5, seen });
+    await c.runCheck(); c.nodes.btnFlowNo.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.S.peak, 1e6); a.match(c.big, /本月要下/);
+  });
+  it("月檢:分割先擋;本人說股數沒錯才放行", async a => {
+    const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: 100 });
+    await c.runCheck();
+    a.strictEqual(c.big, "本月不下單"); a.strictEqual(c.S.peak, 1e6); a.strictEqual(c.S.tierTc, P.BASE);
+    c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.match(c.big, /本月要下/);
+  });
+  it("月檢:舊存檔第一次照舊給建議,並記下快照", async a => {
+    const c = month({ units: { A: 5000, B: 3000 } });
+    await c.runCheck();
+    a.strictEqual(c.big, "本月無動作"); a.deepStrictEqual(JSON.parse(JSON.stringify(c.S.seen)), Object.assign({}, seen, { d: TODAY }));
+  });
+  it("一鍵套用:股數、成本、現金照計畫寫入,再月檢一次不會被當成入出金", async a => {
+    const c = month({ units: { A: 6500, B: 500 }, cost: { A: 65000, B: 5000 }, cashTWD: 3e5, seen: undefined });
+    await c.runCheck();
+    a.match(c.big, /本月要下 2 筆單/);
+    c.nodes.btnApply.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.deepStrictEqual(Object.assign({}, c.S.units), { A: 5000, B: 3000 });
+    a.strictEqual(c.S.cashTWD, 2e5); a.strictEqual(c.S.cost.A, 50000); a.strictEqual(c.S.cost.B, 255000);
+    a.strictEqual(c.big, "本月無動作");
+  });
+  it("一鍵套用:美元現金超過計畫現金時整筆不寫入", async a => {
+    const c = month({ units: { A: 6500, B: 500 }, cashTWD: 3e5 });
+    await c.runCheck(); c.S.cashUSD = 1e5;
+    c.nodes.btnApply.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.deepStrictEqual(Object.assign({}, c.S.units), { A: 6500, B: 500 }); a.strictEqual(c.S.cashTWD, 3e5);
+  });
+  it("月檢:引擎算出違反規則的計畫就不顯示訂單", async a => {
+    const c = month({ units: { A: 6500, B: 500 }, cashTWD: 3e5 });
+    c.EG = Object.assign({}, E, { checkInvariants: () => ["測試用的違規"] });
+    await c.runCheck();
+    a.match(c.sub, /已攔截不予顯示/); a.ok(!/買入|賣出|btnApply/.test(c.nodes.sugBox.innerHTML));
   });
 });

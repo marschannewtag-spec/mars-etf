@@ -749,6 +749,7 @@ function normalize(o){
   if(Array.isArray(o.inst))o.inst=o.inst.filter(obj);
   o.units=o.units||{};o.cost=o.cost||{};o.prem=o.prem||{};o.log=o.log||[];o.peak=Number.isFinite(o.peak)?o.peak:0;
   o.tierTc=Number.isFinite(o.tierTc)?o.tierTc:P.BASE;
+  if(!EG.seenOk(o.seen))delete o.seen;
   o.worker=o.worker||"https://green-term-c0ddetf2x-worker.marschannewtag.workers.dev";
   /* 只有「一檔有效標的都沒有」才回退預設值——清空第一列不該把整份清單洗掉 */
   if(!Array.isArray(o.inst)||!o.inst.some(EG.hasId))o.inst=DEFAULT_INST.map(function(x){return Object.assign({},x)});
@@ -802,8 +803,8 @@ function syncTabs(){
   savedText=t;normalize(o);
   /* 紀錄與創新高是對方月檢時自動寫的,安靜跟上就好,不動畫面上的訂單與表單。
      最高點變低(重設過)或分層變了,舊訂單的現金目標已經失效,走下面撤單那條路 */
-  const core=function(x){return JSON.stringify(Object.keys(x).sort().filter(function(k){return ["log","peak","tierTc"].indexOf(k)<0}).map(function(k){return [k,x[k]]}))};
-  if(core(o)===core(S)&&o.tierTc===S.tierTc&&o.peak>=S.peak){const up=o.peak>S.peak;S.log=o.log;S.peak=o.peak;renderLog();if(up)render(false);return}
+  const core=function(x){return JSON.stringify(Object.keys(x).sort().filter(function(k){return ["log","peak","tierTc","seen","backupOn"].indexOf(k)<0}).map(function(k){return [k,x[k]]}))};
+  if(core(o)===core(S)&&o.tierTc===S.tierTc&&o.peak>=S.peak){const up=o.peak>S.peak;S.log=o.log;S.peak=o.peak;S.seen=o.seen;S.backupOn=o.backupOn;renderLog();if(up)render(false);return}
   INST.splice.apply(INST,[0,INST.length].concat(o.inst));
   Object.keys(S).forEach(function(k){delete S[k]});
   Object.assign(S,o,{inst:INST});
@@ -971,7 +972,7 @@ async function fetchOnce(){
 }
 /* 以下皆為共用引擎的薄包裝:把本檔的可變狀態(S / Q)組成引擎要的 ctx */
 function engCtx(){return{inst:INST,units:S.units,cost:S.cost,prem:S.prem,prices:Q.px,fx:Q.fx,
-  cashTWD:S.cashTWD,cashUSD:S.cashUSD}}
+  cashTWD:S.cashTWD,cashUSD:S.cashUSD,seen:S.seen}}
 /* 「總投入金額」原本要自己填一次,而持倉已經是貼券商庫存貼進來的:
    同一個數字要人維護兩份,填舊了就把自動分配與四年模擬一起算歪,
    而且錯得毫無異狀。改成直接用實際組合總值(持股市值 + 現金)。
@@ -1217,9 +1218,41 @@ async function applyPlan(plan,tag){
   for(const k in plan.units)S.units[k]=plan.units[k];
   for(const k in nc){if(nc[k]==null)delete S.cost[k];else S.cost[k]=nc[k]}
   S.cashTWD=c;
+  /* 照單成交不是入出金:快照跟著換成下單後的樣子 */
+  S.seen=EG.snapshot(engCtx(),todayTPE());
   const ok=save();
   initUI();toast(ok?"持倉紀錄已更新":"沒有存進瀏覽器，重新整理後會消失");log("一鍵套用:"+tag);
   await runCheck();
+}
+/* 價格差很多但股數沒變:多半是分割。真的是漲跌的話,由本人說了才放行 */
+function askJump(){
+  const s=EG.sinceLast(S.seen,engCtx());
+  if(!s||!s.jumps.length)return;
+  $("sugBox").insertAdjacentHTML("beforeend","<div style='display:flex;gap:10px;flex-wrap:wrap'><button class='sec' id='btnJumpOk'>股數沒錯，是真的漲跌</button></div>");
+  $("btnJumpOk").onclick=function(){
+    if(syncTabs())return;
+    s.jumps.forEach(function(j){S.seen.pt[j.id]=j.to});
+    log("月檢:確認沒有分割——"+s.jumps.map(function(j){return j.id}).join("、"));runCheck();
+  };
+}
+/* 總值的變化有一塊不是漲跌造成的。是轉帳就平移最高點,是買賣就照算;
+   只有本人知道是哪一種,答完才給建議。回傳 true 代表正在等答案 */
+function askFlow(today){
+  const s=EG.sinceLast(S.seen,engCtx());
+  if(!s||!s.ask)return false;
+  const inn=s.flow>0,amt=fmt(Math.abs(s.flow));
+  setVerdict("先確認一件事","和上次月檢（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？","warn");
+  $("sugBox").innerHTML="<div class='sug hold'>持股或現金還沒更新的話，先到「設定」改成和券商一樣，再按一次「執行月度檢查」。</div>"
+    +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
+  const done=function(moved){return function(){
+    if(syncTabs())return;
+    if(moved)S.peak=EG.peakAfterFlow(S.peak,s);
+    S.seen=EG.snapshot(engCtx(),today);
+    log("月檢:總值"+(inn?"多":"少")+" "+amt+" 元,"+(moved?"是轉帳,最高點同比例調整":"是買賣賺賠,最高點不動"));runCheck();
+  }};
+  $("btnFlowYes").onclick=done(true);$("btnFlowNo").onclick=done(false);
+  log("月檢:等待確認是不是轉帳("+(inn?"多":"少")+" "+amt+" 元)");
+  return true;
 }
 async function runCheck(){
   /* 瀏覽器的跨分頁通知會晚到:動手前先自己比對一次,不拿舊表單蓋掉新持倉 */
@@ -1242,8 +1275,10 @@ async function runCheck(){
       render(false);
       setVerdict("本月不下單","下面這幾道沒過。資料不完整時不猜，也不更新最高點與分層狀態。","warn");
       $("sugBox").innerHTML=blockers.map(function(b){return "<div class='sug block'>"+esc(b)+"</div>"}).join("");
+      askJump();
       log("月檢中止:"+blockers.join(" / "));return;
     }
+    if(S.seen){render(false);if(askFlow(today))return}
     const st=render(true);
     /* 一毛錢都沒有的時候 makePlan 會回「整數化後無需交易」——技術上沒錯,
        但對第一次打開的人是死路:沒說少了什麼,也沒說去哪補。開機那條路
@@ -1253,6 +1288,7 @@ async function runCheck(){
       $("sugBox").innerHTML="";
       log("月檢:組合是空的，沒有可檢查的持倉");return;
     }
+    S.seen=EG.snapshot(engCtx(),today);
     const plan=makePlan(st);
     let html="";
     if(plan.hold){
@@ -1660,6 +1696,8 @@ async function applyParsed(){
      賣掉的錢通常還在帳戶裡,填上現金總值就回來了;真的轉走才該重設
      峰值。只有本人知道是哪一種,不替他猜,但一定要講。 */
   if(nz){
+    /* 月檢已經在問這筆錢去哪了,不再講第二種說法 */
+    if($("btnFlowYes"))return;
     $("sugBox").insertAdjacentHTML("afterbegin",
       "<div class='sug block'>剛才有 "+nz+" 檔歸零，組合總值跟著掉了,"
       +"目前距最高點 "+$("heroDd").textContent+"。<b>那不一定是市場下跌。</b>"
@@ -1698,7 +1736,7 @@ $("impFile").onchange=function(){
 };
 $("btnResetPeak").onclick=function(){
   if(!confirm("重設組合峰值與分層狀態?(大額入金、錢轉出去、ETF 分割/反分割後使用)"))return;
-  S.peak=0;S.tierTc=P.BASE;save();dropPlan();render(false);toast("已重設，下次月檢重建峰值");log("維護:重設峰值與分層");
+  S.peak=0;S.tierTc=P.BASE;delete S.seen;save();dropPlan();render(false);toast("已重設，下次月檢重建峰值");log("維護:重設峰值與分層");
 };
 function renderLog(){$("logBox").innerHTML=S.log.slice(0,40).map(function(l){return "<div class='log'>"+esc(l)+"</div>"}).join("")||"<div class='log'>尚無紀錄</div>"}
 initUI();showEmpty();

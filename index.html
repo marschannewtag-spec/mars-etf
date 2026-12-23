@@ -1349,11 +1349,13 @@ $("btnAuto").onclick=async function(){
     const cap=capNow();
     if(cap.v==null){toast(cap.why);$("btnAuto").disabled=false;return}
     const capTWD=cap.v;
+    /* 現金目標和月檢用同一個:大跌後已經降到 10% 時,不可以在這裡又叫人賣回 20% */
+    const tc=Number.isFinite(S.tierTc)?S.tierTc:P.BASE;
     const plan0={kind:"auto",units:{},cash:0,orders:[]};let spend=0;
     let orders="",same=true;
     for(const i of LIVE()){const pt=pxTWD(i);
       const cur=S.units[i.id]||0;
-      let sh=Math.floor(EG.targetWeight(i,P.BASE,INST)*capTWD/pt);
+      let sh=Math.floor(EG.targetWeight(i,tc,INST)*capTWD/pt);
       /* 與引擎同一條門檻。原本是裸數字 0.002(引擎是 0.005),而且低於門檻時
          仍把目標股數寫進持倉——等於悄悄改紀錄卻不叫你下單,紀錄從此與實際不符。 */
       if(Math.abs(sh-cur)*pt<capTWD*P.MIN_TRADE_FRACTION)sh=cur;

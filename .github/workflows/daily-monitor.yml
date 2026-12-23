@@ -190,6 +190,16 @@ jobs:
           git pull --rebase -q origin main
           git push
 
+      - name: 全部順利 → 關閉「監控執行失敗」
+        # 放在最後:推送也成功才算恢復,否則連續失敗時會每天關掉舊的又開新的
+        if: success() && !inputs.drill
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          N=$(gh issue list --state open --limit 100 --json number,title | jq -r --arg t "監控執行失敗" '[.[] | select(.title | endswith($t))][0].number // empty')
+          if [ -n "$N" ]; then gh issue close "$N" --reason completed --comment "這次監控從頭到尾都順利,本則自動關閉。"; fi
+
       - name: 其他步驟出錯 → 通知
         # 監控程式當掉、心跳檔損毀、推送失敗都只會讓這次執行變紅,不會有人知道
         if: failure() && steps.selftest.outcome != 'failure'

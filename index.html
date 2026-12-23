@@ -1548,6 +1548,9 @@ async function parsePaste(){
    只載 eng:代碼(00631L)、股數、市值、損益率全是 ASCII,
    中文名稱根本不需要讀,載中文模型只會多下載十幾 MB。 */
 const TESS_SRC="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js";
+/* 這支程式和持倉在同一頁執行。檔案和這個指紋對不上時,瀏覽器會拒絕執行。
+   換版本時要重算:openssl dgst -sha384 -binary 檔案 | openssl base64 -A */
+const TESS_SRI="sha384-2BQ3U3OdKOb0Uczxqr41I9UvZkzr4V9Hv8uSzMMZAlmhsFClvdZX5wi5fDCzG+tM";
 /* 預設的自動分頁會把券商表格切成奇怪的區塊,固定成「一整塊文字」
    (psm 6)準很多;保留字距讓同一列的數字不會黏成一個 token。
    白名單把中文與全形符號擋在門外——那些字我們本來就不讀,留著只會
@@ -1562,7 +1565,7 @@ function loadTesseract(){
   if(window.Tesseract)return Promise.resolve(window.Tesseract);
   if(!tessLoading)tessLoading=new Promise(function(res,rej){
     const sc=document.createElement("script");
-    sc.src=TESS_SRC;
+    sc.src=TESS_SRC;sc.integrity=TESS_SRI;sc.crossOrigin="anonymous";
     sc.onload=function(){window.Tesseract?res(window.Tesseract):rej(new Error("載入後找不到 Tesseract"))};
     sc.onerror=function(){tessLoading=null;rej(new Error("連不上 CDN,無法下載辨識引擎"))};
     document.head.appendChild(sc);

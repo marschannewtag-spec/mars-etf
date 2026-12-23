@@ -166,6 +166,8 @@ function evaluate(prev, obs, today) {
       + `VIX ${state.vixLast} vs 門檻 ${E.PARAMS.VIX_THRESHOLD} 重算應為 ${derived}。\n\n`
       + "**在釐清之前不要依配置台的燈號操作。** "
       + "可能是 Worker 的判斷邏輯與 engine.js 不同步,或上游資料有問題。");
+    /* 哪一邊對還不知道:不宣布風險期開始或結束,也不關掉原本那則,心跳沿用上一次的 */
+    if (prev) state.riskFlag = prev.riskFlag;
   }
 
   /* 5. 風險旗標翻轉——最需要立刻知道的一件事
@@ -348,7 +350,8 @@ async function main() {
   const { alerts, closes, state } = evaluate(prev, obs, taipeiToday());
 
   /* 契約測試由 workflow 以非致命方式先跑,結果經環境變數帶進來 */
-  if (process.env.CONTRACT_FAILED === "1") {
+  /* 連不上時契約檢查必然也失敗,同一件事只說一次 */
+  if (process.env.CONTRACT_FAILED === "1" && obs.ok) {
     let log = "";
     try { log = fs.readFileSync(process.env.CONTRACT_LOG || "", "utf8"); } catch (e) { /* 無日誌照樣通知 */ }
     alerts.push(contractAlert(log));

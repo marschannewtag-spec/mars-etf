@@ -1022,8 +1022,9 @@ function renderHealth(){
   const hb=document.createElement("span");
   hb.textContent=Q.hb&&Q.hb.checkedAt?"監控記錄時間："+Q.hb.checkedAt:"監控記錄無法取得 · 扳機遲滯參考缺失";
   const lag=Q.hb?EG.monitorLag(Q.hb.checkedAt,todayTPE()):0;
-  if(lag){hb.className="wn";hb.textContent="每日監控已經 "+lag+" 天沒有更新，可能停了，風險期開始時手機不會收到通知。請到 GitHub 的 Actions 手動執行一次「每日監控」"}
+  if(lag){hb.className="wn";hb.textContent="每日監控已經 "+lag+" 天沒有更新，可能停了，風險期開始時手機不會收到通知。"}
   health.append(hb);
+  if(lag){const a=document.createElement("a");a.href="https://github.com/marschannewtag-spec/mars-etf/actions/workflows/daily-monitor.yml";a.target="_blank";a.rel="noopener";a.textContent="開啟每日監控，按 Run workflow 重新執行";health.append(a)}
 }
 $("btnPrivacy").onclick=function(){
   const hidden=document.body.classList.toggle("private");
@@ -1035,9 +1036,9 @@ $("btnPrivacy").onclick=function(){
    訂單就是錯的,而「一鍵套用」會用它把剛改的數字蓋掉,所以整組撤下。 */
 function dropPlan(){
   $("addOut").innerHTML="";$("pasteOut").innerHTML="";
-  if(!$("sugBox").innerHTML)return;
+  if(!$("sugBox").innerHTML&&$("verdict").textContent!=="本月無動作")return;
   $("sugBox").innerHTML="";
-  setVerdict("持倉或設定已變更","剛才的訂單已撤下。請重新執行月度檢查。","");
+  setVerdict("持倉或設定已變更","剛才的結論已撤下。請重新執行月度檢查。","");
 }
 /* 溢價空白代表「不知道」,不是 0:存成 0 會被當成「沒有溢價」 */
 function setPrem(id,v){
@@ -1242,7 +1243,8 @@ async function applyPlan(plan,tag){
   for(const k in nc){if(nc[k]==null)delete S.cost[k];else S.cost[k]=nc[k]}
   S.cashTWD=c;
   /* 照單成交不是入出金:快照跟著換成下單後的樣子 */
-  S.seen=EG.snapshot(engCtx(),todayTPE(),carry);
+  const prev=S.seen&&S.seen.d===todayTPE()&&S.seen.prev;
+  S.seen=EG.snapshot(engCtx(),todayTPE(),carry);if(prev)S.seen.prev=prev;
   const ok=save();
   initUI();toast(ok?"持倉紀錄已更新":"沒有存進瀏覽器，重新整理後會消失");log("一鍵套用:"+tag);
   await runCheck();
@@ -1253,16 +1255,21 @@ function askJump(blockers){
   const s=EG.sinceLast(S.seen,engCtx());
   if(!s||!s.jumps.length||blockers.length!==s.jumps.length)return;
   const j=s.jumps[0];
+  setVerdict("先確認有沒有分割","價格變動太大。確認之後才會給建議，現在還不是「不用動」。","warn");
   $("sugBox").insertAdjacentHTML("beforeend",(j.moved?"<div style='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px'><label for='jumpN'>分割前 1 股變成幾股（合併成一半填 0.5）</label><input id='jumpN' type='number' min='0' step='any' inputmode='decimal' style='width:96px' value='"+ +j.guess.toFixed(4)+"'><button id='btnJumpSplit'>"+esc(j.id)+" 有分割，股數已經改好</button></div>":"")
     +"<div><button class='sec' id='btnJumpOk'>"+esc(j.id)+" 沒有分割，是真的漲跌</button></div>");
   const was=JSON.stringify(S.seen),done=function(split){return function(){
     const n=split?+$("jumpN").value:1;
-    if(!(n>0)||split&&n===1){toast("請填 1 股變成幾股，例如 1 拆 4 就填 4");return}
+    if(!(n>0&&n<=1000)||split&&n===1){toast("請填 1 股變成幾股，例如 1 拆 4 就填 4");return}
     if(answered(was))return;
     S.seen=EG.answerJump(S.seen,j,n);
     log("月檢:"+j.id+(split?" 有分割,1 股變成 "+n+" 股":" 沒有分割,是真的漲跌"));runCheck();
   }};
   $("btnJumpOk").onclick=done(false);if(j.moved)$("btnJumpSplit").onclick=done(true);
+}
+function undoToday(){
+  const b=EG.undoToday(S.seen,engCtx(),todayTPE());
+  if(b){S.peak=b.peak;S.tierTc=b.tierTc}
 }
 /* 另一個分頁已經答過同一題:不可以再算一次,重新檢查就好 */
 function answered(was){
@@ -1282,7 +1289,7 @@ function askFlow(today){
   const was=JSON.stringify(S.seen),done=function(moved){return function(){
     if(answered(was))return;
     if(moved)S.peak=EG.peakAfterFlow(S.peak,s);
-    S.seen=EG.snapshot(engCtx(),today);
+    S.seen=EG.snapshot(engCtx(),today);S.seen.prev={peak:S.peak,tierTc:S.tierTc};
     log("月檢:總值"+(inn?"多":"少")+" "+amt+" 元,"+(moved?"是轉帳,最高點同比例調整":"是買賣賺賠,最高點不動"));runCheck();
   }};
   $("btnFlowYes").onclick=done(true);$("btnFlowNo").onclick=done(false);
@@ -1313,7 +1320,8 @@ async function runCheck(){
       askJump(blockers);
       log("月檢中止:"+blockers.join(" / "));return;
     }
-    if(S.seen){render(false);if(askFlow(today))return}
+    if(S.seen){undoToday();render(false);if(askFlow(today))return}
+    const prev=S.seen&&S.seen.d===today&&S.seen.prev||{peak:S.peak,tierTc:S.tierTc};
     const st=render(true);
     /* 一毛錢都沒有的時候 makePlan 會回「整數化後無需交易」——技術上沒錯,
        但對第一次打開的人是死路:沒說少了什麼,也沒說去哪補。開機那條路
@@ -1325,7 +1333,7 @@ async function runCheck(){
     }
     /* 沒問的小額差額留著累計 */
     const since=EG.sinceLast(S.seen,engCtx());
-    S.seen=EG.snapshot(engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);
+    S.seen=EG.snapshot(engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);S.seen.prev=prev;
     const plan=makePlan(st);
     let html="";
     if(plan.hold){
@@ -1368,7 +1376,7 @@ $("btnAuto").onclick=async function(){
     const sigErr=sigBad(Q.sig);
     if(sigErr||Q.sig.risk_flag){
       setVerdict(sigErr?"市場訊號無效":"風險期，不投入",
-        sigErr?"無法確認風險狀態，自動分配中止。":"規格是風險期凍結投入，等旗標熄滅再來。","bad");
+        sigErr?"無法確認風險狀態，自動分配中止。":"風險期只減不加，這時不做重新分配。現金還不到 "+P.DEF*100+"% 的話，請按「執行月度檢查」看要減多少。","bad");
       $("sugBox").innerHTML="<div class='sug block'>"+(sigErr
         ?"市場訊號無效:"+esc(sigErr)+"——無法確認風險狀態，自動分配中止。"
         :"風險旗標亮著。規格:風險期凍結投入——自動分配暫停，等旗標熄滅再來。")+"</div>";
@@ -1385,6 +1393,7 @@ $("btnAuto").onclick=async function(){
       go("today");log("自動分配中止:"+blockers.join(" / "));$("btnAuto").disabled=false;return;
     }
     /* 套用之後快照會換新,所以沒確認過的轉帳要在這裡先問,不能從這條路繞過去 */
+    if(S.seen)undoToday();
     if(S.seen&&askFlow(todayTPE())){go("today");$("btnAuto").disabled=false;return}
     const cap=capNow();
     if(cap.v==null){toast(cap.why);$("btnAuto").disabled=false;return}

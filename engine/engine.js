@@ -553,6 +553,18 @@
     return { d: seen.d, jumps: jumps, gone: gone, V0: V0, V1: V1, flow: flow, ask: V0 > 0 && V1 > 0 && Math.abs(flow) > FLOW_MIN * V0 };
   }
 
+  /**
+   * 打開網頁會先用還沒更新的持股自動檢查一次。同一天稍後改了股數或現金,
+   * 那次算出的最高點與分層就是錯的:回傳改動前的值讓呼叫端還原,不必還原時回 null。
+   */
+  function undoToday(seen, ctx, today) {
+    if (!seenOk(seen) || seen.d !== today || !seen.prev || !Number.isFinite(seen.prev.peak) || !Number.isFinite(seen.prev.tierTc)) return null;
+    var u = ctx.units || {}, ids = Object.keys(seen.units).concat(Object.keys(u));
+    var same = seen.cashTWD === (ctx.cashTWD || 0) && seen.cashUSD === (ctx.cashUSD || 0)
+      && ids.every(function (k) { return (seen.units[k] || 0) === (u[k] || 0); });
+    return same ? null : seen.prev;
+  }
+
   /** 本人回答了某一檔的價格跳動。ratio 是 1 股變成幾股;沒有分割就是 1。回傳新的快照 */
   function answerJump(seen, j, ratio) {
     var o = JSON.parse(JSON.stringify(seen));
@@ -1275,7 +1287,7 @@
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
     validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
     openDaysBehind: openDaysBehind, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
-    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
+    tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, undoToday: undoToday, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };
 });

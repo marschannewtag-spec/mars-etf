@@ -65,11 +65,9 @@ describe("盲點 · 拿掉就沒人發現的保險", () => {
     const r = monitor("{壞掉", {});
     a.notStrictEqual(r.code, 0); a.match(r.err, /心跳檔無法讀取/); a.strictEqual(r.hb, "{壞掉");
   });
-  it("契約檢查失敗要變成通知;沒有失敗就不說", a => {
+  it("連不上時契約檢查也會失敗:同一件事只通知一次", a => {
     const prev = JSON.stringify({ riskFlag: false, tripwireArmed: false });
-    const levels = env => monitor(prev, env).res.alerts.map(x => x.level);
-    a.deepStrictEqual(levels({ CONTRACT_FAILED: "1" }), ["down", "contract-test"]);
-    a.deepStrictEqual(levels({ CONTRACT_FAILED: "0" }), ["down"]);
+    a.deepStrictEqual(monitor(prev, { CONTRACT_FAILED: "1" }).res.alerts.map(x => x.level), ["down"]);
   });
   it("監控跑完,已恢復的狀態要寫進關閉清單", a => {
     const closes = env => monitor(JSON.stringify({ riskFlag: false }), env).res.closes.map(x => x.title);
@@ -257,7 +255,7 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   it("月檢:分割先擋;本人說股數沒錯才放行", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: 100 });
     await c.runCheck();
-    a.strictEqual(c.big, "本月不下單"); a.strictEqual(c.S.peak, 1e6); a.strictEqual(c.S.tierTc, P.BASE);
+    a.strictEqual(c.big, "先確認有沒有分割"); a.strictEqual(c.S.peak, 1e6); a.strictEqual(c.S.tierTc, P.BASE);
     a.ok(!/btnJumpSplit/.test(c.nodes.sugBox.innerHTML), "股數沒改就不能說已改好");
     c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
     a.match(c.big, /本月要下/);
@@ -274,6 +272,18 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     c.nodes.jumpN.value = "4"; c.nodes.btnJumpSplit.onclick(); await new Promise(r => setTimeout(r, 5));
     a.strictEqual(c.S.seen.units.A, 20000); a.strictEqual(c.big, "先確認一件事"); a.match(c.sub, /少了約 187500 元/);
   });
+  it("開頁先用舊持股算過一次,同一天改好持股後要重新算分層", async a => {
+    const c = month({ units: { A: 5000, B: 3000 }, seen: undefined, cost: {} }, { A: 56, B: 100 / 3 });
+    await c.runCheck(); a.strictEqual(c.S.tierTc, 0.1, "舊持股算出跌 42%");
+    c.S.units = { A: 1000, B: 1000 }; c.S.cashTWD = 540667; await c.runCheck(); a.strictEqual(c.big, "先確認一件事");
+    c.nodes.btnFlowNo.onclick(); await new Promise(r => setTimeout(r, 5));
+    a.strictEqual(c.S.tierTc, P.BASE, "真正只跌 37%,還不到第一階"); a.strictEqual(c.S.peak, 1e6);
+    await c.runCheck(); a.strictEqual(c.S.tierTc, P.BASE);
+  });
+  it("改了持股,「本月無動作」也要撤下;還沒檢查過就不動", a => {
+    const c = page({}); let v = null; c.setVerdict = x => v = x; vm.runInContext(cut("function dropPlan(", "/* 溢價空白代表"), c);
+    c.dropPlan(); a.strictEqual(v, null); c.$("verdict").textContent = "本月無動作"; c.dropPlan(); a.strictEqual(v, "持倉或設定已變更");
+  });
   it("月檢:沒問的小額差額有留在存檔裡;問過之後歸零", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, cashTWD: 184000, seen });
     await c.runCheck(); a.notStrictEqual(c.big, "先確認一件事"); a.strictEqual(c.S.seen.carry, -16000);
@@ -287,7 +297,7 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   it("月檢:兩檔同時跳動,一次只放行一檔", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, seen }, { A: 25, B: 50 });
     await c.runCheck(); c.nodes.btnJumpOk.onclick(); await new Promise(r => setTimeout(r, 5));
-    a.strictEqual(c.big, "本月不下單"); a.strictEqual(c.S.seen.pt.A, 25); a.strictEqual(c.S.seen.pt.B, 100);
+    a.strictEqual(c.big, "先確認有沒有分割"); a.strictEqual(c.S.seen.pt.A, 25); a.strictEqual(c.S.seen.pt.B, 100);
   });
   it("自動分配也要先問轉帳,不可從這條路繞過去", async a => {
     const c = month({ units: { A: 2750, B: 1650 }, cashTWD: 1.1e5, seen });
@@ -299,7 +309,7 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   it("月檢:舊存檔第一次照舊給建議,並記下快照", async a => {
     const c = month({ units: { A: 5000, B: 3000 } });
     await c.runCheck();
-    a.strictEqual(c.big, "本月無動作"); a.deepStrictEqual(JSON.parse(JSON.stringify(c.S.seen)), Object.assign({}, seen, { d: TODAY }));
+    a.strictEqual(c.big, "本月無動作"); a.deepStrictEqual(JSON.parse(JSON.stringify(c.S.seen)), Object.assign({}, seen, { d: TODAY, prev: { peak: 1e6, tierTc: P.BASE } }));
   });
   it("一鍵套用:股數、成本、現金照計畫寫入,再月檢一次不會被當成入出金", async a => {
     const c = month({ units: { A: 6500, B: 500 }, cost: { A: 65000, B: 5000 }, cashTWD: 3e5, seen: undefined });
@@ -447,6 +457,14 @@ describe("盲點 · 監控自己的可靠度", () => {
     const last = wf.indexOf("if: success() && !inputs.drill"); a.ok(last > wf.indexOf("git push"), "推送成功之後才算恢復");
     a.match(wf.slice(last), /監控執行失敗[\s\S]*gh issue close/);
   });
+  it("旗標和指標互相矛盾時,不可宣布風險期結束、不關「開始」那則、心跳不改", a => {
+    const s = sig({ risk_flag: false }); s.spx = Object.assign({}, s.spx, { last: s.spx.sma12m * 0.8, below: true });
+    const r = M.evaluate({ riskFlag: true, tripwireArmed: false }, { ok: true, at: "x", fx: 33, signal: s }, TODAY);
+    a.deepStrictEqual(r.alerts.map(x => x.level), ["mismatch"]); a.deepStrictEqual(r.closes, []); a.strictEqual(r.state.riskFlag, true);
+  });
+  it("關閉舊 Issue 失敗時,真正的警報仍要發出去", a => {
+    const x = wf.slice(wf.indexOf("- name: 發出通知")); a.match(x.slice(0, 300), /if: \$\{\{ !cancelled\(\) && steps\.result\.outcome == 'success'/);
+  });
   it("Worker 偶爾回 502:重試後照常完成;一直失敗才通知", async a => {
     const http = require("http"), { spawn } = require("child_process");
     let bad = 2; const srv = http.createServer((q, r) => {
@@ -455,10 +473,11 @@ describe("盲點 · 監控自己的可靠度", () => {
     });
     await new Promise(r => srv.listen(0, "127.0.0.1", r));
     try {
-      const run = () => new Promise(r => { let out = ""; const p = spawn(process.execPath, [path.join(ROOT, "monitor/check.js"), "--drill"],
-        { env: Object.assign({}, process.env, { ETF_WORKER: "http://127.0.0.1:" + srv.address().port, ETF_RETRY_MS: "1" }) });
+      const run = env => new Promise(r => { let out = ""; const p = spawn(process.execPath, [path.join(ROOT, "monitor/check.js"), "--drill"],
+        { env: Object.assign({}, process.env, { ETF_WORKER: "http://127.0.0.1:" + srv.address().port, ETF_RETRY_MS: "1" }, env) });
         p.stdout.on("data", x => out += x); p.on("exit", () => r(out)); });
       a.ok(!/Worker 無回應/.test(await run())); bad = 99; a.match(await run(), /Worker 無回應/);
+      bad = 0; a.ok(!/上游資料契約檢查失敗/.test(await run({ CONTRACT_FAILED: "0" }))); a.match(await run({ CONTRACT_FAILED: "1" }), /上游資料契約檢查失敗/);
     } finally { srv.close(); }
   });
 });

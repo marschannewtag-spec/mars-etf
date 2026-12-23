@@ -503,6 +503,8 @@ body.private #view-robot .rb-private{display:none}
   </div>
   <div class="health" id="dataHealth" role="status"><strong>資料健康</strong><span>等待市場資料</span></div>
 
+  <div class="health" id="bakNote" hidden><span id="bakText"></span><button class="sec" id="btnBak">匯出備份</button></div>
+
   <div class="card" id="heroCard" style="margin-bottom:var(--gap)">
     <div class="strip lead" style="--n:3">
       <div><label>組合總值</label><b class="big" id="heroV">—</b><small id="heroMiss"></small></div>
@@ -665,7 +667,7 @@ body.private #view-robot .rb-private{display:none}
 
   <div class="stack">
     <div class="sec-row">
-      <div class="lab"><b>備份</b>資料綁這個網域,瀏覽器清掉就沒了。每次月檢後匯出一份。</div>
+      <div class="lab"><b>備份</b>資料只在這個瀏覽器，清掉就沒了。每次月檢後匯出一份。iPhone 的 Safari 會清掉太久沒開的網站，請用「分享 → 加入主畫面」開啟；主畫面版的資料是另外一份，要先在這裡匯出、再到那邊匯入。機器人的備份在機器人頁。</div>
       <div class="card">
         <div class="grid2">
           <button class="sec" id="btnExport">匯出 JSON</button>
@@ -1016,6 +1018,8 @@ function renderHealth(){
   health.append(detail);
   const hb=document.createElement("span");
   hb.textContent=Q.hb&&Q.hb.checkedAt?"監控記錄時間："+Q.hb.checkedAt:"監控記錄無法取得 · 扳機遲滯參考缺失";
+  const lag=Q.hb?EG.monitorLag(Q.hb.checkedAt,todayTPE()):0;
+  if(lag){hb.className="wn";hb.textContent="每日監控已經 "+lag+" 天沒有更新，可能停了，風險期開始時手機不會收到通知。請到 GitHub 的 Actions 手動執行一次「每日監控」"}
   health.append(hb);
 }
 $("btnPrivacy").onclick=function(){
@@ -1151,6 +1155,7 @@ function render(mutate){
 }
 /* 沒有持倉也沒有現金:一排 0 沒有意義,直接給下一步 */
 function showEmpty(){
+  const due=EG.backupDue(S.backupOn,todayTPE());
   const empty=!LIVE().some(function(i){return S.units[i.id]>0})&&!(S.cashTWD>0)&&!(S.cashUSD>0);
   if(!empty&&$("emptyAct").hidden===false)setVerdict("持倉已填入","請執行月度檢查，看這個月要不要動。","");
   $("emptyAct").hidden=!empty;$("heroCard").hidden=empty;$("holdBody").hidden=empty;$("holdEmpty").hidden=!empty;
@@ -1721,10 +1726,14 @@ async function applyParsed(){
       +"兩件都不做的話,App 會把這段當成回撤，並據此建議分批加碼。</div>");
   }
 }
+/* 請瀏覽器不要自動清掉這個網站的資料。瀏覽器可以不答應,所以仍要備份 */
+$("btnCheck").addEventListener("click",function(){try{navigator.storage.persist().catch(function(){})}catch(e){}});
+$("btnBak").onclick=function(){$("btnExport").onclick()};
 $("btnExport").onclick=function(){
+  S.backupOn=todayTPE();save();showEmpty();
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:"application/json"}));
-  a.download="etf2x-changelog.json";a.click();
+  a.download="etf2x-"+S.backupOn+".json";a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
 };
 $("btnImport").onclick=function(){$("impFile").click()};

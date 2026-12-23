@@ -458,6 +458,18 @@
     return Number.isFinite(d) ? d : Infinity;
   }
 
+  /** 每日監控幾天沒更新。4 天以內回 0:週末不跑,而排程常延到隔天 */
+  function monitorLag(checkedAt, today) {
+    var d = Math.floor((Date.parse(today) - Date.parse(String(checkedAt).slice(0, 10))) / 864e5);
+    return d > 4 ? d : 0;
+  }
+
+  /** 該不該提醒備份:null 不用;0 從沒備份過;正數是距離上次幾天。一個月用一次,所以超過 35 天才提醒 */
+  function backupDue(on, today) {
+    var d = Math.floor((Date.parse(today) - Date.parse(on)) / 864e5);
+    return Number.isFinite(d) ? (d > 35 ? d : null) : 0;
+  }
+
   /**
    * 市場資料落後幾個「交易日」。
    *
@@ -1245,7 +1257,7 @@
     tierTarget: tierTarget, advanceTier: advanceTier, computeState: computeState,
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
     validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
-    openDaysBehind: openDaysBehind, auditWeights: auditWeights,
+    openDaysBehind: openDaysBehind, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };

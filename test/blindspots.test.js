@@ -272,35 +272,25 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     c.nodes.jumpN.value = "4"; c.nodes.btnJumpSplit.onclick(); await new Promise(r => setTimeout(r, 5));
     a.strictEqual(c.S.seen.units.A, 20000); a.strictEqual(c.big, "先確認一件事"); a.match(c.sub, /少了約 187500 元/);
   });
-  it("開頁先用舊持股算過一次,同一天改好持股後要重新算分層", async a => {
-    const c = month({ units: { A: 5000, B: 3000 }, seen: undefined, cost: {} }, { A: 56, B: 100 / 3 });
-    await c.runCheck(); a.strictEqual(c.S.tierTc, 0.1, "舊持股算出跌 42%");
-    c.S.units = { A: 1000, B: 1000 }; c.S.cashTWD = 540667; await c.runCheck();
-    a.strictEqual(c.S.tierTc, P.BASE, "真正只跌 37%,還不到第一階"); a.strictEqual(c.S.peak, 1e6);
-    await c.runCheck(); a.strictEqual(c.S.tierTc, P.BASE);
-  });
   const auto = c => { c.INV = () => 0.8; c.sigBad = E.validateSignal; c.capNow = () => ({ v: c.totals().V });
     vm.runInContext(cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), c); };
   const wait = () => new Promise(r => setTimeout(r, 5));
   const low = Object.assign({}, seen, { pt: { A: 80, B: 50 } });
-  it("隔天才改好持股也要重新算;只是買賣(總值沒變)或過了三天就不退", async a => {
-    const go = async (day, S, bounce) => { const px = { A: 56, B: 100 / 3 }, c = month({ units: { A: 5000, B: 3000 }, seen: low }, px);
-      c.todayTPE = () => day; await c.runCheck(); a.strictEqual(c.S.tierTc, 0.1); c.todayTPE = () => TODAY;
-      Object.assign(c.S, S); if (bounce) px.A = bounce; await c.runCheck(); return c; };
-    const day = n => new Date(Date.parse(TODAY) - n * 864e5).toISOString().slice(0, 10), fixed = { units: { A: 1000, B: 1000 }, cashTWD: 540667 };
-    const c = await go(day(1), fixed); a.strictEqual(c.big, "先確認一件事"); c.nodes.btnFlowNo.onclick(); await wait(); a.strictEqual(c.S.tierTc, P.BASE);
-    a.strictEqual((await go(day(1), { units: { A: 4000, B: 3000 }, cashTWD: 255700 }, 63)).S.tierTc, 0.1, "反彈到跌 39%,第一階仍有效");
-    a.strictEqual((await go(day(4), fixed)).S.tierTc, 0.1);
-  });
   it("先答「不是轉帳」才想起現金沒改:改好之後不再問,最高點不膨脹", async a => {
     const c = month({ units: { A: 2000, B: 3000 }, seen });
     await c.runCheck(); a.strictEqual(c.big, "先確認一件事"); c.nodes.btnFlowNo.onclick(); await wait();
     c.S.cashTWD = 5e5; await c.runCheck(); a.notStrictEqual(c.big, "先確認一件事"); a.strictEqual(c.S.peak, 1e6);
   });
-  it("自動分配:跌 41% 時同日改了現金,目標仍是 10%,不可退回 20%", async a => {
+  it("答過「不是轉帳」之後真的又轉進一筆,仍然要問", async a => {
+    const c = month({ units: { A: 2000, B: 3000 }, seen });
+    await c.runCheck(); c.nodes.btnFlowNo.onclick(); await wait();
+    c.S.cashTWD = 9e5; await c.runCheck(); a.strictEqual(c.big, "先確認一件事");
+  });
+  it("自動分配只是試算:目標照現在的跌幅算,不改最高點、分層與快照", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, seen: low }, { A: 56, B: 100 / 3 }); auto(c);
-    await c.runCheck(); c.S.cashTWD = 205000; await c.nodes.btnAuto.onclick();
-    a.match(c.nodes.sugBox.innerHTML, /約 10\.\d%/); a.strictEqual(c.S.peak, 1e6);
+    await c.runCheck(); c.S.cashTWD = 205000; const was = JSON.stringify([c.S.peak, c.S.tierTc, c.S.seen]); await c.nodes.btnAuto.onclick();
+    a.match(c.nodes.sugBox.innerHTML, /約 10\.\d%/); a.strictEqual(JSON.stringify([c.S.peak, c.S.tierTc, c.S.seen]), was);
+    c.S.tierTc = P.BASE; await c.nodes.btnAuto.onclick(); a.match(c.nodes.sugBox.innerHTML, /約 10\.\d%/);
   });
   it("自動分配問完轉帳,接著列分配清單,不可變成「本月無動作」", async a => {
     const c = month({ units: { A: 5000, B: 3000 }, cashTWD: 5e5, seen }); auto(c);
@@ -314,9 +304,12 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
     c.$("pasteCash").value = ""; await c.applyParsed(); a.strictEqual(S.units.A, 5000); a.strictEqual(ran, 0);
     c.$("pasteCash").value = "30"; await c.applyParsed(); a.strictEqual(S.units.A, 4000); a.strictEqual(ran, 1);
   });
-  it("備份檔裡的檢查前狀態壞掉就拒絕", a => {
-    const ok = E.record({ peak: 1e6, tierTc: 0.2, seen }, ctxOf({}), TODAY); a.strictEqual(E.validateImport({ units: {}, seen: ok }), null);
-    [{ peak: -1 }, { tierTc: 5 }, { d: "x" }, { seen: { d: "x" } }].forEach(b => a.ok(E.validateImport({ units: {}, seen: Object.assign({}, ok, { prev: Object.assign({}, ok.prev, b) }) }), JSON.stringify(b)));
+  it("填確認表的現金或分割倍數時,不可把那張表清掉", a => {
+    let gone = 0, h; const c = page({ S: { units: {} }, readUI() { c.S.units.A = 0; }, dropPlan() { gone++; }, document: { addEventListener: (t, f) => { h = f; } } });
+    vm.runInContext(cut('document.addEventListener("change"', "/* ── 模擬機器人"), c);
+    const fire = own => h({ target: { matches: () => true, dataset: own ? { own: "1" } : {}, type: "number" } });
+    fire(true); a.strictEqual(gone, 0); fire(false); a.strictEqual(gone, 1);
+    ["pasteCash", "jumpN"].forEach(id => a.ok(html.includes("<input id='" + id + "' data-own='1'"), id));
   });
   it("S&P 500 的日期壞掉時算過期,不可被 VIX 的日期蓋過去", a => {
     const s = sig(); s.asof = { spx: "壞掉", vix: TODAY }; a.strictEqual(E.staleDays(s, TODAY), Infinity); a.ok(E.gateReasons(ctxOf({}), s, TODAY).length);
@@ -353,7 +346,7 @@ describe("盲點 · 入出金與分割不是漲跌", () => {
   it("月檢:舊存檔第一次照舊給建議,並記下快照", async a => {
     const c = month({ units: { A: 5000, B: 3000 } });
     await c.runCheck();
-    a.strictEqual(c.big, "本月無動作"); a.deepStrictEqual(JSON.parse(JSON.stringify(c.S.seen)), Object.assign({}, seen, { d: TODAY, prev: { d: TODAY, peak: 1e6, tierTc: P.BASE, seen: null } }));
+    a.strictEqual(c.big, "本月無動作"); a.deepStrictEqual(JSON.parse(JSON.stringify(c.S.seen)), Object.assign({}, seen, { d: TODAY }));
   });
   it("一鍵套用:股數、成本、現金照計畫寫入,再月檢一次不會被當成入出金", async a => {
     const c = month({ units: { A: 6500, B: 500 }, cost: { A: 65000, B: 5000 }, cashTWD: 3e5, seen: undefined });

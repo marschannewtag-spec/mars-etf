@@ -1255,7 +1255,7 @@ function askJump(blockers,next){
   if(!s||!s.jumps.length||blockers.length!==s.jumps.length)return;
   const j=s.jumps[0];
   setVerdict("先確認有沒有分割","價格變動太大。確認之後才會給建議，現在還不是「不用動」。","warn");
-  $("sugBox").insertAdjacentHTML("beforeend",(j.moved?"<div style='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px'><label for='jumpN'>分割前 1 股變成幾股（合併成一半填 0.5）</label><input id='jumpN' type='number' min='0' step='any' inputmode='decimal' style='width:96px' value='"+ +j.guess.toFixed(4)+"'><button id='btnJumpSplit'>"+esc(j.id)+" 有分割，股數已經改好</button></div>":"")
+  $("sugBox").insertAdjacentHTML("beforeend",(j.moved?"<div style='display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px'><label for='jumpN'>分割前 1 股變成幾股（合併成一半填 0.5）</label><input id='jumpN' data-own='1' type='number' min='0' step='any' inputmode='decimal' style='width:96px' value='"+ +j.guess.toFixed(4)+"'><button id='btnJumpSplit'>"+esc(j.id)+" 有分割，股數已經改好</button></div>":"")
     +"<div><button class='sec' id='btnJumpOk'>"+esc(j.id)+" 沒有分割，是真的漲跌</button></div>");
   const was=JSON.stringify(S.seen),done=function(split){return function(){
     const n=split?+$("jumpN").value:1;
@@ -1265,10 +1265,6 @@ function askJump(blockers,next){
     log("月檢:"+j.id+(split?" 有分割,1 股變成 "+n+" 股":" 沒有分割,是真的漲跌"));next();
   }};
   $("btnJumpOk").onclick=done(false);if(j.moved)$("btnJumpSplit").onclick=done(true);
-}
-function undoCheck(){
-  const b=EG.undoCheck(S.seen,engCtx(),todayTPE());
-  if(b){S.peak=b.peak;S.tierTc=b.tierTc;if(b.seen)S.seen=b.seen;else delete S.seen}
 }
 /* 另一個分頁已經答過同一題:不可以再算一次,重新檢查就好 */
 function answered(was,next){
@@ -1281,13 +1277,18 @@ function answered(was,next){
 function askFlow(today,next){
   const s=EG.sinceLast(S.seen,engCtx());
   if(!s||!s.ask||!(S.peak>0))return false;
+  /* 剛才答「不是轉帳」,接著把漏改的現金補上,差額就消失了:那是更正,不是又一筆轉帳。
+     回到回答之前的樣子,不再問一次,否則答「是」會把最高點墊高 */
+  const no=askFlow.no,back=no&&no.day===today&&EG.sinceLast(no.seen,engCtx());
+  if(back&&!back.jumps.length&&!back.ask){S.peak=no.peak;S.tierTc=no.tierTc;S.seen=no.seen;askFlow.no=null;return false}
   const inn=s.flow>0,amt=fmt(Math.abs(s.flow));
   setVerdict("先確認一件事","和上次檢查（"+s.d+"）比，扣掉漲跌之後，總值"+(inn?"多":"少")+"了約 "+amt+" 元"+(S.seen.carry?"（含前幾次累計的小額差額）":"")+"。這筆錢是"+(inn?"從外面轉進來":"轉出去")+"的嗎？"+(s.gone.length?"（已移出清單的 "+s.gone.join("、")+" 只能用上次的價格估，差額可能不準。）":""),"warn");
   $("sugBox").innerHTML="<div class='sug hold'>持股或現金還沒更新的話，先到「設定」改成和券商一樣，再按一次「執行月度檢查」。</div>"
     +"<div style='display:flex;gap:10px;flex-wrap:wrap'><button id='btnFlowYes'>"+(inn?"是，錢轉進來了":"是，錢轉出去了")+"（或更正記錯的數字）</button><button class='sec' id='btnFlowNo'>不是，是買賣賺賠或配息</button></div>";
   const was=JSON.stringify(S.seen),done=function(moved){return function(){
     if(answered(was,next))return;
-    S.seen=EG.record(S,engCtx(),today);
+    askFlow.no=moved?null:{day:today,seen:S.seen,peak:S.peak,tierTc:S.tierTc};
+    S.seen=EG.snapshot(engCtx(),today);
     if(moved)S.peak=EG.peakAfterFlow(S.peak,s);
     log("月檢:總值"+(inn?"多":"少")+" "+amt+" 元,"+(moved?"是轉帳,最高點同比例調整":"是買賣賺賠,最高點不動"));next();
   }};
@@ -1311,7 +1312,6 @@ async function runCheck(){
     /* 閘門是規格的一部分(任一觸發即中止且不推進狀態),所以住在引擎裡有測試守著。
        本檔只負責跳脫與排版——標的代碼可由匯入檔控制,整句都要跳脫。 */
     const today=todayTPE();
-    undoCheck();
     const blockers=EG.gateReasons(engCtx(),Q.sig,today);
     if(blockers.length){
       render(false);
@@ -1321,7 +1321,6 @@ async function runCheck(){
       log("月檢中止:"+blockers.join(" / "));return;
     }
     if(S.seen){render(false);if(askFlow(today,runCheck))return}
-    const before={peak:S.peak,tierTc:S.tierTc,seen:S.seen};
     const st=render(true);
     /* 一毛錢都沒有的時候 makePlan 會回「整數化後無需交易」——技術上沒錯,
        但對第一次打開的人是死路:沒說少了什麼,也沒說去哪補。開機那條路
@@ -1333,7 +1332,7 @@ async function runCheck(){
     }
     /* 沒問的小額差額留著累計 */
     const since=EG.sinceLast(S.seen,engCtx());
-    S.seen=EG.record(before,engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);
+    S.seen=EG.snapshot(engCtx(),today,since&&S.peak>0&&!since.ask?since.flow:0);
     const plan=makePlan(st);
     let html="";
     if(plan.hold){
@@ -1386,7 +1385,6 @@ $("btnAuto").onclick=async function(){
     }
     /* 和月檢同一道閘門:缺價、匯率無效、市場資料過期都不可以產生訂單 */
     const again=function(){return $("btnAuto").onclick()};
-    if(S.seen)undoCheck();
     const blockers=EG.gateReasons(engCtx(),Q.sig,todayTPE());
     if(blockers.length){
       setVerdict("暫不分配","下面這幾道沒過。資料不完整時不猜，沒有更動任何紀錄。","warn");
@@ -1568,7 +1566,7 @@ async function parsePaste(){
       +esc(r.unknown.join("、"))+"。這幾檔不會算進總值，各檔權重與再平衡訂單都會跟著偏。"
       +"要納入就到上面的「標的配置」新增代碼並給它目標權重;不納入就忽略這句。</div>":"")
     +"<label for='pasteCash' style='display:block;margin-top:14px'>現在的現金 TWD(萬)，請照實際餘額改（12 萬就填 12）</label>"
-    +"<input id='pasteCash' type='number' min='0' step='any' inputmode='decimal' value='"+((S.cashTWD||0)/1e4).toFixed(1)+"'>"
+    +"<input id='pasteCash' data-own='1' type='number' min='0' step='any' inputmode='decimal' value='"+((S.cashTWD||0)/1e4).toFixed(1)+"'>"
     +"<div style='margin-top:14px'><button id='btnPasteApply'>確認無誤，套用</button></div>";
   const box=document.querySelector(".prevBox");if(box)$("prevHint").hidden=box.scrollWidth<=box.clientWidth;
   $("btnPasteApply").onclick=applyParsed;
@@ -1806,12 +1804,12 @@ $("btnResetPeak").onclick=function(){
 function renderLog(){$("logBox").innerHTML=S.log.slice(0,40).map(function(l){return "<div class='log'>"+esc(l)+"</div>"}).join("")||"<div class='log'>尚無紀錄</div>"}
 initUI();showEmpty();
 document.addEventListener("change",function(e){
-  if(!e.target.matches("input,select")||e.target.dataset.p||e.target.type==="file")return;
+  if(!e.target.matches("input,select")||e.target.dataset.p||e.target.type==="file"||e.target.dataset.own)return;
   /* 試算金額、貼上框不是持倉,改了不影響訂單 */
   const before=JSON.stringify([S.units,S.cashTWD,S.cashUSD,S.worker]);
   readUI();
   if(before!==JSON.stringify([S.units,S.cashTWD,S.cashUSD,S.worker]))dropPlan();
-  /* 改完持有數就要重畫:原本只存檔不重繪,切到持倉頁還是上一次的數字 */
+  /* 改完就重畫,否則持倉頁還是上一次的數字 */
   render(false);
 });
 /* ── 模擬機器人:只負責畫面、取價、存檔。策略與計算全在 engine/robot.js。

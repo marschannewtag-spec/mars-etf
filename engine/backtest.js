@@ -82,7 +82,9 @@
   /** 這段資料能不能用。block:不給結果;warn:給結果但要標出來 */
   function check(o, m, from, to) {
     var block = [], warn = [], raw = m.raw, cal = m.cal;
-    if (m.lack.length) return { block: ["少了 " + m.lack.join("、") + " 的資料。少一項都不計算，請稍後重試"], warn: [], marks: [] };
+    if (m.lack.length) return {
+      block: [m.lack.length > 5 ? "連不上資料來源，少了 " + m.lack.length + " 項價格。少一項都不計算，請稍後重試"
+        : "少了 " + m.lack.join("、") + " 的資料。少一項都不計算，請稍後重試"], warn: [], marks: [] };
     var series = o.pool.map(function (p) { return [p.id, raw.px[p.id]]; })
       .concat([[BENCH, raw.px[BENCH]], ["S&P 500", raw.spx], ["VIX", raw.vix], ["布蘭特原油", raw.brent], ["印度盧比匯率", raw.inr], ["美元匯率", raw.fx]]);
     var seen = {};
@@ -164,7 +166,7 @@
   function basket(o, m, days) {
     var cash = o.capital, u = {}, need = o.cfg.longDays + 1, fee = 0, buys = [], none = [], todo = null;
     var able = function (X) { return o.pool.map(function (p) { return p.id; }).filter(function (id) {
-      return u[id] == null && none.indexOf(id) < 0 && K.idx(m.mkt.px[id], X) + 1 >= need && K.at(m.mkt.px[id], X) != null; }); };
+      return u[id] == null && none.indexOf(id) < 0 && K.idx(m.mkt.px[id], X) + 1 >= need && K.at(m.mkt.px[id], X) != null; }).sort(); };
     var deal = function (id, side, q, px) { var t = K.quote(id, q, px, side, o.cfg); cash += t.cash; fee += t.fee + t.tax; u[id] = (u[id] || 0) + (side === "buy" ? q : -q); };
     var line = days.map(function (X, i) {
       var px = function (id) { return K.at(m.mkt.px[id], X); }, own = Object.keys(u), k;
@@ -310,6 +312,9 @@
       var n = st.trades.filter(function (t) { return t.d === k.d; }).length;
       q.warn.push(k.d + " 證交所休市，資料來源卻有價格。" + (n ? "回測在那天有 " + n + " 筆成交，現實中不會發生。" : "那天沒有成交，但機器人多算了一個交易日。"));
     });
+    var blind = D.filter(function (d) { return d.r === null; }).length;
+    if (blind > MAX_LACK) return { block: ["有 " + blind + " 天缺美股或 VIX 資料，判斷不了該不該防守"], lim: lim };
+    if (blind) q.warn.push("有 " + blind + " 天美股或 VIX 資料過期，那幾天機器人不做決定。");
     var blank = E.filter(function (v) { return v == null; }).length;
     if (blank) q.warn.push("有 " + blank + " 天缺價算不出總資產，曲線留白；如果剛好在低點，最大回撤會被低估。");
     var out = { on: o.on, from: days[0], to: last.d, capital: o.capital, cfg: o.cfg, pool: o.pool, lim: lim, state: st, days: days, risk: D.map(function (d) { return d.r; }),
@@ -323,17 +328,22 @@
   /* ── 文字。固定規則產生,輸了就說輸了 ── */
   function versus(a, b, name) {
     var d = (a - b) / b;
-    return (Math.abs(d) < 0.02 ? "和 " + name + " 差不多" : (d > 0 ? "贏過 " : "輸給 ") + name + " ") + "(" + wan(b) + ")";
+    return (Math.abs(d) < 0.02 ? "和" + name + "差不多" : (d > 0 ? "贏過" : "輸給") + name) + "（" + wan(b) + "）";
   }
   function say(o) {
     var y = (dayNo(o.to) - dayNo(o.from)) / 365, L = [];
     var head = "從 " + o.from + " 到 " + o.to + "," + wan(o.capital) + " 變成 " + wan(o.bot.end) + "，最多曾跌 " + pct(-o.bot.mdd) + "。";
-    var vs = versus(o.bot.end, o.bench.end, "00631L 買進放著") + "；" + versus(o.bot.end, o.basket.end, "同一批標的平均買進放著") + "。";
+    var vs = versus(o.bot.end, o.bench.end, "「00631L 買進放著」") + "；" + versus(o.bot.end, o.basket.end, "「同一批標的平均買進放著」") + "。";
     L.push("結果偏樂觀：這份標的清單是現在挑的，已經知道哪些活下來、哪些漲過。當時的你不會剛好選到它們，這個誤差無法消除。");
     if (o.luck) L.push("開始日的運氣很大：換成 " + o.luck.from + " 到 " + o.luck.to + " 之間的 " + o.luck.n + " 個開始日，"
       + (o.luck.annual ? "年化報酬" : "同樣 " + o.luck.days + " 個交易日的報酬") + "最差 " + pct(o.luck.worst.r) + "、中間 " + pct(o.luck.mid.r) + "、最好 " + pct(o.luck.best.r) + "。");
     L.push("只有 " + (y >= 1 ? y.toFixed(1) + " 年" : Math.round(y * 12) + " 個月") + "的歷史，沒有經歷過各種市場，不能當成未來的預期。");
-    return { head: head, vs: vs, win: o.bot.end > o.bench.end * 1.02, limits: L };
+    /* 一句話結論:輸贏先跟 00631L 比,差多少錢直接寫出來 */
+    var d = o.bot.end - o.bench.end, near = Math.abs(d) < 0.02 * o.bench.end;
+    /* 差額用畫面上的數字相減,讀者自己減一次才對得起來 */
+    var shown = (Math.round(o.bot.end / 1000) - Math.round(o.bench.end / 1000)) * 1000;
+    var title = wan(o.capital) + "變成 " + wan(o.bot.end) + "，" + (near ? "和放著 00631L 差不多" : (d > 0 ? "比放著 00631L 多 " : "比放著 00631L 少 ") + wan(Math.abs(shown)));
+    return { title: title, head: head, vs: vs, win: o.bot.end > o.bench.end * 1.02, limits: L };
   }
 
   /** 沒算到的項目與它讓結果偏向哪一邊 */

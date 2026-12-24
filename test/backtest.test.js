@@ -130,6 +130,10 @@ describe("回測:帳對得上", () => {
     const v = k.cash + Object.keys(k.units).reduce((a, id) => a + Math.round(k.units[id] * px[id].find(r => r[0] === BASE.to)[1]), 0);
     T.eq(v, k.end);
   });
+  it("標的清單的排列順序不影響任何結果", () => {
+    const r = B.run(opt({ pool: opt().pool.slice().reverse() }), RAW);
+    T.eq(r.state.trades, BASE.state.trades); T.eq(r.basket.v, BASE.basket.v); T.eq(r.bench.v, BASE.bench.v);
+  });
   it("平均買進的基準:後來才有資料的標的用等比例挪錢,不讓基準抱著閒錢", () => {
     const x = copy(RAW); x.px.EWY = x.px.EWY.filter(r => r[0] >= "2025-01-02");
     const r = B.run(opt(), x); T.false(r.block, String(r.block)); T.eq(r.basket.first, IDS.length - 1); T.eq(r.basket.late.map(b => b.id), ["EWY"]);
@@ -230,7 +234,7 @@ describe("回測:小問題要標出來,不補值", () => {
 describe("回測:文字說真話", () => {
   it("輸給基準就寫輸給;數字和結果一致", () => {
     const s = BASE.say, f = v => B.wan(v); T.true(s.head.includes(BASE.from) && s.head.includes(BASE.to) && s.head.includes(f(BASE.bot.end)));
-    const lose = BASE.bot.end < BASE.bench.end * 0.98; T.eq(/^輸給 00631L/.test(s.vs), lose);
+    const lose = BASE.bot.end < BASE.bench.end * 0.98; T.eq(/^輸給「00631L/.test(s.vs), lose);
     [["2026-07-01"], ["2025-12-24"], ["2025-06-02"]].forEach(([on]) => { const r = B.run(opt({ on }), RAW), d = r.bot.end / r.basket.end - 1;
       const w = r.say.vs.split("；")[1]; T.true(d < -0.02 ? /輸給/.test(w) : d > 0.02 ? /贏過/.test(w) : /差不多/.test(w), on + w); });
   });

@@ -63,7 +63,8 @@ const RETRY_MS = +(process.env.ETF_RETRY_MS || 15000);
 async function get(p) {
   for (let n = 1; ; n++) {
     try {
-      const r = await fetch(WORKER + p, { signal: AbortSignal.timeout(TIMEOUT) });
+      /* 中間節點會把 /signal 快取一整天(2026-12-21、22 兩班拿到同一份盤中數字),帶時間繞過 */
+      const r = await fetch(WORKER + p + (p.includes("?") ? "&" : "?") + "v=" + Date.now(), { signal: AbortSignal.timeout(TIMEOUT) });
       if (!r.ok) throw new Error(`${p} → HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
@@ -76,7 +77,8 @@ async function get(p) {
 /* ── 觀測 ───────────────────────────────────────────────────── */
 
 async function observe() {
-  const obs = { at: taipeiNow(), worker: WORKER, ok: false };
+  /* now 在抓資料之前就記:抓的途中剛好收盤,拿到的仍是還沒定案的價格 */
+  const obs = { at: taipeiNow(), worker: WORKER, ok: false, now: Date.now() };
   try {
     obs.signal = await get("/signal");
   } catch (e) {
@@ -87,6 +89,10 @@ async function observe() {
     const fx = await get("/fx");
     obs.fx = (fx && fx.last && Number.isFinite(+fx.last[1])) ? +fx.last[1] : null;
   } catch (e) { obs.fx = null; }
+  /* /signal 是最新成交價,美股盤中抓到的不是收盤價(2026-12-05 因此漏掉風險期開始)。
+     換成最近一個已收盤交易日的數字;抓不到收盤價時由 evaluate 決定不宣布翻轉 */
+  const closes = await get("/quotes?symbols=" + encodeURIComponent("^GSPC,^VIX")).catch(() => null);
+  obs.signal = E.settleSignal(obs.signal, closes, obs.now);
   obs.ok = true;
   return obs;
 }
@@ -127,6 +133,14 @@ function evaluate(prev, obs, today) {
     return { alerts, closes, state: prev };
   }
 
+  /* 只拿得到盤中價:風險期、過期與矛盾都判斷不了。心跳的市場數字沿用上一次,首次執行不建立基準 */
+  if (sig.live) {
+    if (prev && prev.asof && E.staleDays({ asof: { spx: prev.asof } }, today) > E.PARAMS.STALE) {
+      push("stale", STATUS.stale, `連續多天只拿得到盤中價,最後一個收盤價是 ${prev.asof}。\n\n配置台會中止月檢。`);
+    }
+    return { alerts, closes, state: prev ? { ...prev, checkedAt: obs.at } : null, live: true };
+  }
+
   /* 扳機含遲滯:心跳裡的 tripwireArmed 是「維持中的狀態」,不是 Worker 當天的原始 armed。
      資料不足以判斷(null)時保留前次狀態,不可當成解除。 */
   const wasArmed = !!(prev && prev.tripwireArmed);
@@ -149,11 +163,13 @@ function evaluate(prev, obs, today) {
 
   /* 3. 資料過期 */
   const stale = E.staleDays(sig, today);
-  if (stale > E.PARAMS.STALE) {
+  /* 連假時最新收盤本來就可能超過 4 天,那不是上游停更 */
+  if (stale > E.PARAMS.STALE && E.openDaysBehind(sig, obs.now || today) > 0) {
     /* 標題不可含天數:天數每天加一會讓標題每天不同,去重永遠對不上,
        上游停更七天就開七個 Issue。天數放內文,標題保持固定。 */
     push("stale", STATUS.stale,
-      `最新資料日期 ${E.oldestAsof(sig)},已過期 ${stale} 天,超過 ${E.PARAMS.STALE} 天門檻。\n\n`
+      (Number.isFinite(stale) ? `最新資料日期 ${E.oldestAsof(sig)},已過期 ${stale} 天,超過 ${E.PARAMS.STALE} 天門檻。\n\n`
+        : `資料來源給的日期看不懂:「${E.oldestAsof(sig)}」。\n\n`)
       + "配置台會中止月檢並拒絕更新峰值與分層狀態。上游可能停更。");
   }
 
@@ -259,10 +275,11 @@ function contractAlert(log) {
  * 只有真的檢查過的才算:抓不到資料時,其餘項目一概不知道,不可當成恢復。
  *
  * @param contractOk 契約檢查這次有跑而且通過
+ * @param live 只拿到盤中價:過期與矛盾沒有真的檢查過
  */
-function recovered(alerts, contractOk) {
+function recovered(alerts, contractOk, live) {
   const bad = alerts.map(a => a.level);
-  const known = bad.includes("down") ? [] : bad.includes("contract") ? ["down"]
+  const known = bad.includes("down") ? [] : bad.includes("contract") ? ["down"] : live ? ["down", "contract"]
     : ["down", "contract", "stale", "mismatch", "fx"];
   return known.concat(contractOk ? ["contract-test"] : []).filter(k => !bad.includes(k)).map(k => STATUS[k])
     .concat(WORKFLOW_TITLES)
@@ -347,7 +364,7 @@ async function main() {
   catch (e) { if (e.code !== "ENOENT") throw new Error("心跳檔無法讀取,拒絕以『首次執行』繼續:" + e.message); }
 
   const obs = await observe();
-  const { alerts, closes, state } = evaluate(prev, obs, taipeiToday());
+  const { alerts, closes, state, live } = evaluate(prev, obs, taipeiToday());
 
   /* 契約測試由 workflow 以非致命方式先跑,結果經環境變數帶進來 */
   /* 連不上時契約檢查必然也失敗,同一件事只說一次 */
@@ -381,7 +398,7 @@ async function main() {
 
   /* 演練不改變任何 Issue 的狀態 */
   if (DRILL) closes.length = 0;
-  else closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0"));
+  else closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0", live));
 
   const result = {
     at: obs.at,

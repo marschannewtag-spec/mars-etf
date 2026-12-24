@@ -75,6 +75,7 @@ engine/
   engine.json       由 dump-params.js 產生的機器可讀規格。勿手動編輯。
   dump-params.js    產生 engine.json
   robot.js          模擬機器人核心(2026-12-22 加入,見 §8 ④)。純函式,掛 window.ETFRobot。
+  backtest.js       回測(2026-12-24 加入,見 §8 ④)。呼叫 robot.js,掛 window.ETFBacktest。
 data/
   d_rets.json       432 筆月報酬(純陣列)。設定頁「最壞情況」用。
 monitor/
@@ -341,6 +342,8 @@ vixLast vixAbove tripwireArmed brent usdinr fx
   → 寫回 etf2x.robot → 重畫
 ```
 
+**回測**(同一頁下方的 `#btBox`,2026-12-24 加入):market() 抓價 → `ETFBacktest.run(條件, 價格)` → 檢查資料 → `create` / `advance` → 畫圖。結果只在記憶體,不寫 localStorage;機器人的設定或清單一改就撤下結果(`btSync`)。
+
 `engine/robot.js` 載入失敗時只有機器人頁顯示錯誤;`engine/engine.js` 載入失敗仍是整頁停機。
 
 ---
@@ -440,7 +443,7 @@ contract.test.js          4     13   Worker 端點(需網路,CI 不跑)
                                ───
                                282   離線 269 + 契約 13
 
-之後新增:robot.test.js、ui-bugs.test.js、blindspots.test.js(分割、轉帳、備份、監控可靠度)
+之後新增:robot.test.js、ui-bugs.test.js、blindspots.test.js(分割、轉帳、備份、監控可靠度)、market-date.test.js(資料日期)、backtest.test.js(回測)
 ```
 
 ### 防線怎麼寫:三面都要守

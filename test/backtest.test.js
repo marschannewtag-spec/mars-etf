@@ -1,0 +1,255 @@
+/**
+ * 回測的測試(engine/backtest.js)。用 test/data/robot-prices.json 的真實歷史收盤價。
+ * 重點只有一個:不失真。和機器人逐筆相同、不偷看未來、帳對得上、壞資料不給結果。
+ */
+"use strict";
+const fs = require("fs"), path = require("path");
+const assert = require("assert");
+const { describe, it } = require("./harness.js");
+const T = {
+  true: (v, m) => assert.ok(v, m), false: (v, m) => assert.ok(!v, m || String(v)),
+  eq: (a, b, m) => assert.deepStrictEqual(a, b, m), close: (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, (m || "") + " " + a + " 對 " + b)
+};
+const E = require("../engine/engine.js");
+const R = require("../engine/robot.js");
+const B = require("../engine/backtest.js");
+
+const Z = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "robot-prices.json"), "utf8")).series;
+const IDS = ["00631L", "00670L", "00647L", "00640L", "00653L", "00637L", "00708L", "00709", "QLD", "SOXL", "COPP", "SGOV", "EWY"];
+const copy = x => JSON.parse(JSON.stringify(x));
+const RAW = { px: {}, spx: Z["^GSPC"], vix: Z["^VIX"], brent: Z["BZ=F"], inr: Z["USDINR=X"], fx: Z["TWD=X"], gone: {} };
+IDS.forEach(id => { RAW.px[id] = Z[id + ".TW"] || Z[id]; });
+const FROM = "2024-12-02";
+const opt = o => Object.assign({ capital: 1000000, cfg: R.defaults(), pool: IDS.map(id => ({ id, name: id })), on: FROM }, o || {});
+const cut = (raw, d) => { const f = h => h.filter(r => r[0] <= d), o = { px: {}, gone: {} };
+  for (const k in raw.px) o.px[k] = f(raw.px[k]);
+  for (const k of ["spx", "vix", "brent", "inr", "fx"]) o[k] = f(raw[k]); return o; };
+/* 指定日期之後(不含)的價格全部改掉 */
+const twist = (raw, d, k) => { const f = h => h.map(r => r[0] > d ? [r[0], +(r[1] * k).toFixed(4)] : r), o = { px: {}, gone: {} };
+  for (const i in raw.px) o.px[i] = f(raw.px[i]);
+  for (const i of ["spx", "vix", "brent", "inr", "fx"]) o[i] = f(raw[i]); return o; };
+const BASE = B.run(opt(), RAW);
+const CAL = RAW.px["00631L"].map(r => r[0]);
+
+describe("回測:和機器人是同一套策略", () => {
+  it("沒有自己的選股、費用或風險判斷", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "engine", "backtest.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    T.false(/sma12m|monthSma|VIX_THRESHOLD|derivedRisk|decide|\.score\(|taxRate|minTrade/.test(src), "策略只能在 robot.js");
+    T.false(/fetch\(|localStorage|document\.|Date\.now|new Date\(\)|Math\.random/.test(src), "回測是純函式");
+  });
+  it("每筆交易和直接跑機器人完全相同", () => {
+    T.false(BASE.block, String(BASE.block));
+    const r = R.advance(R.create(opt()), copy(RAW)).state;
+    T.true(r.trades.length > 60, "交易太少,測不出東西");
+    T.eq(BASE.state, r);
+  });
+  it("一天一天跑(機器人真正的運作方式)和一次跑完,逐筆相同", () => {
+    let st = R.create(opt());
+    for (const d of CAL.filter(d => d >= FROM)) { const r = R.advance(st, cut(RAW, d)); if (r.error) throw new Error(d + r.error); st = r.state; }
+    T.eq(st.trades, BASE.state.trades); T.eq(st.days, BASE.state.days);
+  });
+  it("積極型也相同", () => {
+    const c = R.defaults(); c.mode = "strong"; const o = opt({ cfg: c });
+    T.eq(B.run(o, RAW).state, R.advance(R.create(o), RAW).state);
+  });
+  it("不改動傳進來的設定、標的與價格", () => {
+    const o = opt(), a = JSON.stringify([o, RAW]); B.run(o, RAW); T.eq(JSON.stringify([o, RAW]), a);
+  });
+});
+
+describe("回測:不偷看未來", () => {
+  it("每個月任選一天,把那天之後的價格全部改掉,之前的決定、資產、基準都不變", () => {
+    const seen = {}, days = BASE.days.filter((d, i) => { const m = d.slice(0, 7); if (seen[m] || i < 2 || d.slice(8) < "11") return false; seen[m] = 1; return true; });
+    T.true(days.length >= 20, "抽到 " + days.length + " 個月");
+    for (const d of days) {
+      const mk = [1.13, 0.88].map(k => B.load(opt(), twist(RAW, d, k)));
+      for (const m of mk) {
+        const st = R.advance(R.create(opt()), m.raw).state, i = BASE.days.indexOf(d);
+        T.eq(st.trades.filter(x => x.d <= d), BASE.state.trades.filter(x => x.d <= d), d + " 之前的交易變了");
+        T.eq(st.days.slice(0, i + 1), BASE.state.days.slice(0, i + 1), d + " 之前的資產變了");
+        const pend = s => s.days.slice(0, i + 1).length && s.trades.filter(x => x.dec === d).map(x => x.id + x.side).sort();
+        /* 決定在 d 收盤做成,成交在下一天:改掉之後的價格,買賣哪些標的仍不變 */
+        T.eq(pend(st).filter(x => /sell/.test(x)), pend(BASE.state).filter(x => /sell/.test(x)), d + " 的賣出決定變了");
+        T.eq(B.basket(opt(), m, BASE.days).line.slice(0, i + 1), BASE.basket.v.slice(0, i + 1), d + " 之前的基準變了");
+      }
+    }
+  });
+  it("美股與指數只用前一天以前的收盤", () => {
+    const d = "2026-03-10", x = copy(RAW); for (const k of ["spx", "vix", "fx"]) x[k] = x[k].map(r => r[0] === d ? [d, r[1] * 1.03] : r);
+    const a = R.advance(R.create(opt()), x).state.days, i = BASE.days.indexOf(d);
+    T.eq(a.slice(0, i + 1), BASE.state.days.slice(0, i + 1));
+  });
+});
+
+describe("回測:帳對得上", () => {
+  it("從成交明細重算,每天現金+持股=總資產,費用加總一致,沒有負現金與負持股", () => {
+    let cash = 1000000, fee = 0; const u = {}, by = {}, C = R.defaults();
+    BASE.state.trades.forEach(x => (by[x.d] = by[x.d] || []).push(x));
+    const px = B.load(opt(), RAW).mkt.px, p = (id, d) => { const r = px[id].find(x => x[0] === d); return r && r[1]; };
+    BASE.state.days.forEach(D => {
+      (by[D.d] || []).forEach(x => {
+        const us = /^[A-Z]/.test(x.id), s = x.side === "buy" ? 1 : -1;
+        T.close(x.px, p(x.id, D.d), 1e-9, "成交價不是當天收盤");
+        T.close(x.fill, x.px * (1 + s * C.slippage), 1e-3, "滑價");
+        T.eq(x.gross, Math.round(x.q * x.fill)); T.eq(x.fee, Math.round(x.gross * (us ? C.usFeeRate : C.feeRate)));
+        T.eq(x.tax, s < 0 && !us ? Math.round(x.gross * C.taxRate) : 0);
+        cash += -s * x.gross - x.fee - x.tax; u[x.id] = (u[x.id] || 0) + s * x.q; fee += x.fee + x.tax;
+        T.true(u[x.id] >= 0 && Number.isInteger(u[x.id]), "負持股"); T.eq(x.cash, -s * x.gross - x.fee - x.tax);
+      });
+      T.true(cash >= 0, D.d + " 現金是負的"); T.eq(D.c, cash, D.d + " 現金");
+      const v = cash + Object.keys(u).reduce((a, id) => a + (u[id] ? Math.round(u[id] * p(id, D.d)) : 0), 0);
+      T.eq(D.e, v, D.d + " 總資產");
+    });
+    T.eq(fee, BASE.fee); T.eq(BASE.trades, BASE.state.trades.length); T.eq(BASE.bot.end, BASE.state.days[BASE.state.days.length - 1].e);
+  });
+  it("各段損益加總 = 總損益;買進賣出成對;持有中的段落沒有出場日", () => {
+    T.eq(BASE.eps.reduce((a, e) => a + e.pnl, 0), BASE.bot.end - 1000000);
+    T.eq(BASE.eps.reduce((a, e) => a + e.trades.length, 0), BASE.trades);
+    T.eq(BASE.eps.filter(e => !e.to).map(e => e.id).sort(), Object.keys(BASE.state.units).filter(k => BASE.state.units[k]).sort());
+    BASE.eps.forEach(e => { T.eq(e.from, BASE.days[e.i]); if (e.to) T.eq(e.to, BASE.days[e.j]); });
+  });
+  it("每天的比重加總 + 現金比重 = 100%", () => {
+    BASE.state.days.forEach((d, i) => {
+      const w = BASE.eps.reduce((a, e) => a + (e.w[i - e.i] || 0), 0);
+      T.close(w + d.c / d.e, 1, 1e-9, d.d);
+    });
+  });
+  it("最大回撤用獨立算法重算相同;三條線同一天、同樣的錢起跑", () => {
+    for (const k of ["bot", "bench", "basket"]) {
+      const v = BASE[k].v; let low = 0;
+      for (let i = 0; i < v.length; i++) for (let j = 0; j < i; j++) if (v[i] && v[j]) low = Math.min(low, v[i] / v[j] - 1);
+      T.close(BASE[k].mdd, low, 1e-12, k); T.eq(v.length, BASE.days.length); T.eq(v[0], 1000000, k + " 起點");
+    }
+    T.close(BASE.bot.mdd, BASE.state.mdd, 1e-12);
+  });
+  it("平均買進的基準:同樣扣費、不生錢、晚來的標的等機器人也能買才買", () => {
+    const m = B.load(opt(), RAW), k = BASE.basket, px = m.mkt.px, need = opt().cfg.longDays + 1;
+    T.true(k.cash >= 0 && k.fee > 0); T.eq(k.first, IDS.filter(id => px[id].filter(r => r[0] <= BASE.days[0]).length >= need).length);
+    k.late.forEach(b => { const i = BASE.days.indexOf(b.d), n = px[b.id].filter(r => r[0] <= BASE.days[i - 1]).length;
+      T.true(n >= need, b.id + " 太早買"); T.true(b.d.slice(0, 7) !== BASE.days[i - 2].slice(0, 7) || i === 1, "只在月初"); });
+    const v = k.cash + Object.keys(k.units).reduce((a, id) => a + Math.round(k.units[id] * px[id].find(r => r[0] === BASE.to)[1]), 0);
+    T.eq(v, k.end);
+  });
+  it("平均買進的基準:後來才有資料的標的用等比例挪錢,不讓基準抱著閒錢", () => {
+    const x = copy(RAW); x.px.EWY = x.px.EWY.filter(r => r[0] >= "2025-01-02");
+    const r = B.run(opt(), x); T.false(r.block, String(r.block)); T.eq(r.basket.first, IDS.length - 1); T.eq(r.basket.late.map(b => b.id), ["EWY"]);
+    T.true(r.basket.cash < 1000000 * 0.05, "閒錢 " + r.basket.cash); T.eq(r.lim.first, BASE.lim.first, "晚來的標的不影響最早開始日");
+    T.false(r.state.trades.some(z => z.id === "EWY" && z.d < r.basket.late[0].d), "基準和機器人同一天起才能買");
+  });
+});
+
+describe("回測:最早可信的開始日", () => {
+  it("由資料算出:均線與選股都湊滿,早一天就不行", () => {
+    const L = BASE.lim, m = B.load(opt(), RAW), i = CAL.indexOf(L.first), need = opt().cfg.longDays + 1;
+    const ok = d => R.marketAt(m.mkt, d).risk !== null && IDS.every(id => RAW.px[id][0][0] > "2024-01-10" || m.mkt.px[id].filter(r => r[0] <= d).length >= need);
+    T.true(ok(L.first)); T.false(ok(CAL[i - 1]));
+    T.true(/最早只能從/.test(B.run(opt({ on: CAL[i - 1] }), RAW).block[0]));
+    T.false(B.run(opt({ on: L.first }), RAW).block);
+  });
+  it("資料起點往後移,最早開始日也跟著往後", () => {
+    const x = copy(RAW), f = h => h.filter(r => r[0] >= "2024-06-03"); for (const k in x.px) x.px[k] = f(x.px[k]); for (const k of ["spx", "vix", "brent", "inr", "fx"]) x[k] = f(x[k]);
+    const a = B.earliest(opt(), B.load(opt(), x)).first; T.true(a > "2025-04" && a < "2025-07", a);
+  });
+  it("太短、太近、還沒到、不是日期:都說明原因", () => {
+    T.true(/太短/.test(B.run(opt(), cut(RAW, "2024-08-01")).block[0]));
+    T.true(/太近/.test(B.run(opt({ on: CAL[CAL.length - 5] }), RAW).block[0]));
+    ["", null, undefined, "abc", "2099-01-01"].forEach(on => T.true(B.run(opt({ on }), RAW).block.length > 0, String(on)));
+  });
+  it("開始日是假日:從下一個交易日算起,不往前推", () => { const r = B.run(opt({ on: "2024-12-07" }), RAW); T.eq(r.from, "2024-12-09"); });
+  it("最新一天不算進結果", () => { T.eq(BASE.to, CAL[CAL.length - 2]); T.true(BASE.to < BASE.data.last); });
+});
+
+describe("回測:開始日的運氣", () => {
+  it("超過一年用年化,都算到同一天,而且每個開始日都滿一年", () => {
+    const L = BASE.luck; T.true(L.annual && L.n >= 10); T.true(L.worst.r <= L.mid.r && L.mid.r <= L.best.r);
+    L.list.forEach(x => { T.eq(x.to, BASE.to); T.true((Date.parse(x.to) - Date.parse(x.on)) / 864e5 >= 365); });
+    T.eq(L.list.filter(x => x.pick).map(x => x.on), [BASE.from]); T.close(L.list.find(x => x.pick).r, BASE.bot.year, 1e-12);
+    const one = L.list[0], r = R.advance(R.create(opt({ on: one.on })), RAW).state.days, e = r[r.length - 1].e;
+    T.close(one.r, Math.pow(e / 1e6, 365 / ((Date.parse(BASE.to) - Date.parse(one.on)) / 864e5)) - 1, 1e-12);
+  });
+  it("不到一年:不年化,改用同樣天數比較", () => {
+    const r = B.run(opt({ on: "2026-07-01" }), RAW); T.eq(r.bot.year, null); T.false(r.luck.annual);
+    r.luck.list.forEach(x => T.eq(CAL.indexOf(x.to) - CAL.indexOf(x.on), r.luck.days)); T.false(/年化/.test(r.say.limits.join()));
+    T.close(r.luck.list.find(x => x.pick).r, r.bot.ret, 1e-12);
+  });
+});
+
+describe("回測:結果固定", () => {
+  it("同樣輸入跑兩次完全相同;動一個價格,指紋就不同", () => {
+    T.eq(JSON.stringify(B.run(opt(), copy(RAW))), JSON.stringify(BASE));
+    const x = copy(RAW); x.px.SGOV[300][1] += 0.01; T.true(B.run(opt(), x).print !== BASE.print);
+    T.true(B.run(opt({ capital: 1000001 }), RAW).print !== BASE.print);
+  });
+});
+
+describe("回測:壞資料會擋下,而且不附任何績效數字", () => {
+  const stop = (raw, re) => { const r = B.run(opt(), raw); T.true(r.block && re.test(r.block.join()), JSON.stringify(r.block || "沒擋")); T.false(r.bot || r.say || r.state); };
+  it("缺一檔", () => { const x = copy(RAW); delete x.px.QLD; stop(x, /少了 QLD/); });
+  it("來源說沒有這個代碼", () => { const x = copy(RAW); x.px.QLD = []; stop(x, /QLD 沒有任何歷史/); });
+  it("斷線:什麼都沒有", () => stop({ px: {} }, /少了/));
+  ["spx", "vix", "brent", "inr", "fx"].forEach(k => it("缺 " + k, () => { const x = copy(RAW); x[k] = null; stop(x, /少了/); }));
+  it("沒有還原的分割(正向與反向)", () => {
+    for (const k of [0.25, 4, 1 / 22]) { const x = copy(RAW); x.px["00670L"] = x.px["00670L"].map(r => r[0] >= "2025-09-01" ? [r[0], r[1] * k] : r); stop(x, /00670L 在 2025-09-01.*分割/); }
+    const y = copy(RAW); y.px.SOXL = y.px.SOXL.map(r => r[0] >= "2025-09-02" ? [r[0], r[1] / 3] : r); stop(y, /SOXL 在 2025-09-02/);
+  });
+  it("匯率錯一筆:多一個零、偏一成", () => { for (const k of [10, 1.1]) { const x = copy(RAW); x.fx[500] = [x.fx[500][0], x.fx[500][1] * k]; stop(x, /美元匯率在/); } });
+  it("指數錯一筆", () => { const x = copy(RAW); x.spx[500] = [x.spx[500][0], x.spx[500][1] / 10]; stop(x, /S&P 500在/); });
+  it("價格是 0、負數、文字", () => { for (const v of [0, -5, "abc", null]) { const x = copy(RAW); x.px.QLD[400] = [x.px.QLD[400][0], v]; stop(x, /QLD 有 1 筆無效/); } });
+  it("同一天兩個不同價格", () => { const x = copy(RAW); x.px.QLD.push([x.px.QLD[400][0], 1]); stop(x, /同一天有兩個/); });
+  it("一檔缺很多天", () => { const x = copy(RAW); x.px.QLD = x.px.QLD.filter((r, i) => i < 400 || i > 410); stop(x, /QLD 缺了/); });
+  it("整個台股漏掉很多天", () => { const x = copy(RAW), D = new Set(CAL.slice(300, 304)); for (const k in x.px) if (/^0/.test(k)) x.px[k] = x.px[k].filter(r => !D.has(r[0])); stop(x, /漏掉 \d+ 個台股交易日/); });
+  it("壞掉的設定、資金、空清單", () => {
+    T.true(B.run(opt({ capital: 5 }), RAW).block.length > 0); T.true(B.run(opt({ pool: [] }), RAW).block.length > 0);
+    const c = R.defaults(); c.slippage = 9; T.true(B.run(opt({ cfg: c }), RAW).block.length > 0);
+  });
+});
+
+describe("回測:小問題要標出來,不補值", () => {
+  it("資料來源漏掉一天台股:指出是哪一天", () => {
+    const d = "2025-09-10", x = copy(RAW); for (const k in x.px) if (/^0/.test(k)) x.px[k] = x.px[k].filter(r => r[0] !== d);
+    const r = B.run(opt(), x); T.false(r.block); T.true(r.warn.join().includes(d)); T.true(r.marks.some(m => m.d === d)); T.false(r.days.includes(d));
+  });
+  it("證交所休市日卻有價格(2026-10-23 真的發生過):指出來", () => {
+    T.true(CAL.includes("2026-10-23"), "這份真實資料就有這個問題");
+    T.true(BASE.warn.some(w => /2026-10-23 證交所休市/.test(w)));
+  });
+  it("國定假日與農曆年不會被說成漏資料", () => T.false(BASE.warn.some(w => /漏掉.*2025-01-2|2026-02-1/.test(w))));
+  it("單一標的缺一天:說明,而且那天不交易", () => {
+    const e = BASE.eps.find(e => !/^[A-Z]/.test(e.id) && e.id !== "00631L" && (e.j || BASE.days.length) - e.i > 10), d = BASE.days[e.i + 5], x = copy(RAW);
+    x.px[e.id] = x.px[e.id].filter(r => r[0] !== d); const r = B.run(opt(), x);
+    T.false(r.block, String(r.block)); T.true(r.warn.some(w => w.includes(e.id) && w.includes(d))); T.false(r.state.trades.some(q => q.id === e.id && q.d === d));
+  });
+  it("持有中連續同價:標成可能停牌", () => {
+    const e = BASE.eps.find(e => /^0/.test(e.id) && (e.j || BASE.days.length) - e.i > 12), i = CAL.indexOf(BASE.days[e.i + 3]), x = copy(RAW), h = x.px[e.id], p = h[i][1];
+    const D = new Set(CAL.slice(i, i + 5)); x.px[e.id] = h.map(r => D.has(r[0]) ? [r[0], p] : r);
+    const r = B.run(opt(), x); if (r.block) return T.true(/單日/.test(r.block.join()));
+    T.true(r.warn.some(w => w.includes(e.id) && /停牌/.test(w)), r.warn.join());
+  });
+});
+
+describe("回測:文字說真話", () => {
+  it("輸給基準就寫輸給;數字和結果一致", () => {
+    const s = BASE.say, f = v => B.wan(v); T.true(s.head.includes(BASE.from) && s.head.includes(BASE.to) && s.head.includes(f(BASE.bot.end)));
+    const lose = BASE.bot.end < BASE.bench.end * 0.98; T.eq(/^輸給 00631L/.test(s.vs), lose);
+    [["2026-07-01"], ["2025-12-24"], ["2025-06-02"]].forEach(([on]) => { const r = B.run(opt({ on }), RAW), d = r.bot.end / r.basket.end - 1;
+      const w = r.say.vs.split("；")[1]; T.true(d < -0.02 ? /輸給/.test(w) : d > 0.02 ? /贏過/.test(w) : /差不多/.test(w), on + w); });
+  });
+  it("一定說出清單是事後挑的;不用「準確」「保證」", () => {
+    T.true(/現在挑的/.test(BASE.say.limits[0])); T.true(BASE.say.limits.length <= 3);
+    T.false(/準確|保證|必定|一定會/.test(JSON.stringify([BASE.say, BASE.warn, B.LEFT])));
+    B.LEFT.forEach(x => T.true(["偏高", "偏低", "不確定"].includes(x[1]))); T.true(B.LEFT.some(x => /配息/.test(x[0])) && B.LEFT.some(x => /最低手續費/.test(x[0])) && B.LEFT.some(x => /流動性/.test(x[0])));
+  });
+});
+
+describe("回測:歷史收盤價和官方一致", () => {
+  const O = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "official-closes.json"), "utf8")).px;
+  it("抽樣的標的與官方收盤價相符(分割前的要還原)", () => {
+    let n = 0, ids = 0;
+    for (const k in O) {
+      const id = k.replace("TV_", ""), h = RAW.px[id]; if (!h) continue; ids++;
+      const m = new Map(h), last = h[h.length - 1][0];
+      O[k].forEach(([d, p]) => { if (!m.has(d) || d >= last) return; n++; const q = k === "00631L" && d < "2026-03-25" ? p / 22 : p; T.true(Math.abs(m.get(d) / q - 1) < 1e-3, k + " " + d + " " + m.get(d) + " 對 " + q); });
+    }
+    T.true(ids >= 5 && n >= 60, ids + " 檔 " + n + " 筆");
+  });
+});

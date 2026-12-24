@@ -444,10 +444,11 @@
    * 把上次之後每個已確定的交易日依序補算完。純函式,不改動傳入的 st。
    * 回傳 {state, ran:[日期], error}。error 代表這次完全沒有推進,可以稍後重試。
    */
-  function advance(st0, raw) {
+  function advance(st0, raw, ready) {
     var st = clone(st0);
     if (st.halt) return { state: st, ran: [], error: null };
-    var mkt = prepare(st, raw), lack = mkt.lack;
+    /* ready:回測用同一份資料跑很多個開始日,整理一次就好 */
+    var mkt = ready || prepare(st, raw), lack = mkt.lack;
     /* 少抓一條就硬跑,會把「這次連線失敗」永久記成「那天缺價」,
        和每天打開的結果就不一樣了。整批不動,下次再試。 */
     if (lack.length) {
@@ -950,6 +951,8 @@
     activePool: activePool, currentCfg: currentCfg, summary: summary, lastEquity: lastEquity, needed: needed,
     advance: advance, preview: preview, poolStatus: poolStatus, nextRebalance: nextRebalance,
     brief: brief, allocation: allocation, stats: stats, tradeDays: tradeDays, kindText: kindText, countText: countText,
+    /* 回測(backtest.js)共用的零件:資料整理與費用計算只有這一份 */
+    kit: { prepare: prepare, clean: clean, idx: idx, at: at, factor: factor, quote: quote, affordable: affordable },
     marketAt: marketAt, monthSma: monthSma, clean: clean, audit: audit, validateState: validateState, backup: backup, readBackup: readBackup
   };
 });

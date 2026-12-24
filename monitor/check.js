@@ -77,7 +77,8 @@ async function get(p) {
 /* ── 觀測 ───────────────────────────────────────────────────── */
 
 async function observe() {
-  const obs = { at: taipeiNow(), worker: WORKER, ok: false };
+  /* now 在抓資料之前就記:抓的途中剛好收盤,拿到的仍是還沒定案的價格 */
+  const obs = { at: taipeiNow(), worker: WORKER, ok: false, now: Date.now() };
   try {
     obs.signal = await get("/signal");
   } catch (e) {
@@ -90,7 +91,6 @@ async function observe() {
   } catch (e) { obs.fx = null; }
   /* /signal 是最新成交價,美股盤中抓到的不是收盤價(2026-12-05 因此漏掉風險期開始)。
      換成最近一個已收盤交易日的數字;抓不到收盤價時由 evaluate 決定不宣布翻轉 */
-  obs.now = Date.now();
   const closes = await get("/quotes?symbols=" + encodeURIComponent("^GSPC,^VIX")).catch(() => null);
   obs.signal = E.settleSignal(obs.signal, closes, obs.now);
   obs.ok = true;

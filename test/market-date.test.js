@@ -88,7 +88,7 @@ describe("資料日期 · 盤中價與舊快取換成收盤價", () => {
     a.strictEqual(E.usClose(null).d, null); a.strictEqual(E.freshness(sig("2026-12-23"), null).kind, "none");
   });
   it("VIX 的日期壞掉也不可默默修好;真的不存在的日期當成看不懂", a => {
-    const t = T("2026-12-24T09:00"); ["壞掉", "", "2026-02-30", "2026/12/21"].forEach(d => { const s = sig("2026-12-23", d); a.strictEqual(E.settleSignal(s, quotes("2026-12-23"), t), s, d); a.strictEqual(E.freshness(s, t).kind, "none", d);
+    const t = T("2026-12-24T09:00"); ["壞掉", "", "2026-02-30", "2026/12/21", "2026-12-23T00:00:00Z"].forEach(d => { const s = sig("2026-12-23", d); a.strictEqual(E.settleSignal(s, quotes("2026-12-23"), t), s, d); a.strictEqual(E.freshness(s, t).kind, "none", d); a.strictEqual(E.openDaysBehind(s, t), Infinity, d);
       a.ok(E.gateReasons({ inst: [{ id: "A", tgt: 1 }], units: {}, prices: { A: 1 }, fx: 32 }, s, "2026-12-24").length, d + " 要被閘門擋下"); });
     a.strictEqual(E.freshness(sig("2026/12/21"), t).kind, "none");
   });
@@ -121,6 +121,10 @@ describe("資料日期 · 監控", () => {
   });
   it("連假後的凌晨,最新收盤本來就是 5 天前:不報上游停更;真的停更照報", a => {
     a.ok(!run(sig("2026-02-13", undefined, 7000), "2026-02-18T03:00").alerts.some(x => x.level === "stale")); a.ok(run(sig("2026-02-13", undefined, 7000), "2026-02-19T09:00").alerts.some(x => x.level === "stale"));
+  });
+  it("日期格式不對:報資料過期,不可靜默;抓資料前就記時間", a => {
+    ["2026-12-23T00:00:00Z", "2026/12/23"].forEach(d => [sig(d, "2026-12-23"), sig("2026-12-23", d)].forEach(s => a.ok(run(s, "2026-12-24T09:00").alerts.some(x => x.level === "stale"), d)));
+    const src = fs.readFileSync(path.join(__dirname, "../monitor/check.js"), "utf8"), o = src.slice(src.indexOf("async function observe()")); a.ok(o.indexOf("now: Date.now()") > 0 && o.indexOf("now: Date.now()") < o.indexOf("await get("));
   });
   it("每次請求的網址都不同,繞過中間節點一整天的快取;並抓收盤價校正", a => {
     const src = fs.readFileSync(path.join(__dirname, "../monitor/check.js"), "utf8"); a.match(src, /"v=" \+ Date\.now\(\)/); a.match(src, /E\.settleSignal\(obs\.signal, closes, obs\.now\)/);

@@ -601,7 +601,7 @@
   function openDaysBehind(s, t) {
     if (!s || !s.asof || !s.asof.spx) return Infinity;
     var a = oldestAsof(s), z = usClose(t).d;
-    if (!z || !Number.isFinite(Date.parse(a))) return Infinity;
+    if (!z || !isDate(a)) return Infinity;
     if (Date.parse(z) - Date.parse(a) > 366 * 864e5) return Infinity; /* 超過一年不必逐日數 */
     var n = 0;
     for (var d = addDay(a, 1); d <= z; d = addDay(d, 1)) if (usOpen(d)) n++;

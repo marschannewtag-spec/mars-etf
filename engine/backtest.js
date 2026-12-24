@@ -136,12 +136,14 @@
       else if (old.length) warn.push(name + "在 " + old.join("、") + " 沒有夠新的資料，" + k[2] + "。");
     });
 
-    /* 美股指標缺日。S&P 500 缺一個月,12 個月均線會悄悄往前多抓一個月來湊,所以均線用到的整段都要查。
+    /* 美股指標缺日。S&P 500 缺一個月,12 個月均線會悄悄往前多抓一個月來湊,所以均線用到的整段都要查
+       (第一天看的是前一個美股收盤,月初開始時那是上個月,所以往前 12 個月)。
        哪天該有:其他美股資料那天有就該有(VIX 不算,它在美股休市日也有值);全部一起缺的,看前後隔了幾天 */
-    var usDay = {}, y0 = new Date(Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - EG.PARAMS.SMA_MONTHS, 1)).toISOString().slice(0, 10);
+    var usDay = {}, y0 = new Date(Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1 - EG.PARAMS.SMA_MONTHS, 1)).toISOString().slice(0, 10);
     [raw.spx].concat(o.pool.filter(function (p) { return R.marketOf(p.id) === "us"; }).map(function (p) { return raw.px[p.id]; }))
       .forEach(function (h) { K.clean(h).forEach(function (r) { usDay[r[0]] = 1; }); });
-    [["spx", y0, "均線與當天的判斷會用前一天的收盤"], ["vix", from, "那天的判斷用前一天的收盤"]].forEach(function (k) {
+    var prev = Object.keys(usDay).filter(function (x) { return x < from; }).sort().pop() || from;
+    [["spx", y0, "均線與當天的判斷會用前一天的收盤"], ["vix", prev, "那天的判斷用前一天的收盤"]].forEach(function (k) {
       var h = K.clean(raw[k[0]]), own = {}, name = WILD[k[0]][0], miss, n;
       h.forEach(function (r) { own[r[0]] = 1; });
       for (n = 1; n < h.length; n++) if (h[n][0] >= k[1] && h[n - 1][0] < to && dayNo(h[n][0]) - dayNo(h[n - 1][0]) > MAX_SHUT) {
@@ -382,11 +384,12 @@
     st.trades.forEach(function (t) { fee += t.fee + t.tax; });
     var eps = episodes(st, m), stuck = [];
     /* 美股用的是前一個收盤,要看成交價來自哪一天 */
+    var srcOf = function (id, d) { var h = m.mkt.px[id]; return h[K.idx(h, d)][3] || d; };
     st.trades.forEach(function (t) {
-      var h = m.mkt.px[t.id], src = h[K.idx(h, t.d)][3] || t.d;
+      var src = srcOf(t.id, t.d);
       q.marks.forEach(function (k) { if (k.id === t.id && src >= k.d && src <= k.e) stuck.push(k); });
     });
-    q.marks = q.marks.filter(function (k) { return !k.id || eps.some(function (e) { return e.id === k.id && e.from <= k.e && (!e.to || e.to >= k.d); }); });
+    q.marks = q.marks.filter(function (k) { return !k.id || eps.some(function (e) { return e.id === k.id && srcOf(e.id, e.from) <= k.e && (!e.to || srcOf(e.id, e.to) >= k.d); }); });
     q.marks.forEach(function (k) { if (k.id) q.warn.push(k.id + " 在 " + k.d + " 到 " + k.e + " " + k.t + "。" + (stuck.indexOf(k) >= 0 ? "這段期間有成交，現實中買賣不到。" : "這段期間沒有成交，但估值沒有變動。")); });
     var fake = onGhost(st, D, bk, q.marks);
     if (fake.length) return { block: [fake.join("、") + " 證交所休市，資料來源卻有價格，而且剛好有成交。現實中買賣不到，請換一個開始日"], lim: lim };

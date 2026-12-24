@@ -256,6 +256,17 @@ describe("回測:審查找到的漏洞", () => {
     const y = copy(RAW), odd = new Set(["2025-08-05", "2025-08-13", "2025-09-10", "2025-10-08", "2025-11-12", "2025-12-10"]); y.spx = y.spx.filter(q => !odd.has(q[0])); T.true((B.run(opt({ on: "2025-07-01" }), y).block || []).some(w => /S&P 500.*6 個交易日/.test(w)), "分散缺 6 天");
     r = go("spx", "2025-08-13", "2025-08-13", "2025-07-01"); T.false(r.block, String(r.block)); T.true(r.warn.some(w => /S&P 500.*2025-08-13/.test(w)), r.warn.join());
   });
+  it("第一天的判斷用前一個美股收盤:月初開始時均線多用到前 12 個月,VIX 用前一天,缺了都要說", () => {
+    let r = B.run(opt({ on: "2025-07-01" }), drop("spx", "2024-07-31", "2024-07-31")); T.true((r.warn || []).some(w => /S&P 500.*2024-07-31/.test(w)), String(r.block || r.warn));
+    const x = copy(RAW); x.spx = x.spx.filter(q => q[0] < "2024-07-01" || q[0] > "2024-07-31" || q[0] === "2024-07-29"); T.true(/S&P 500/.test((B.run(opt({ on: "2025-07-01" }), x).block || []).join()));
+    r = B.run(opt({ on: "2025-07-14" }), drop("vix", "2025-07-11", "2025-07-11")); T.true((r.warn || []).some(w => /VIX.*2025-07-11/.test(w)), String(r.block || r.warn));
+  });
+  it("買進剛好用停牌最後一天的美股收盤:也要提醒", () => {
+    const e = BASE.eps.find(e => !/^0/.test(e.id) && e.i > 10), px = B.load(opt(), RAW).mkt.px[e.id], src = px.find(r => r[0] === e.from)[3], h = RAW.px[e.id], z = h.findIndex(r => r[0] === src);
+    /* 停在買進那天的價,之前整段等比例接上,分數幾乎不變 */
+    const p = h[z][1], k = p / h[z - 3][1], x = copy(RAW); x.px[e.id] = h.map((r, i) => i > z ? r : i >= z - 3 ? [r[0], p] : [r[0], r[1] * k]);
+    const r = B.run(opt(), x); T.false(r.block, String(r.block)); T.true(r.eps.some(q => q.id === e.id && q.from === e.from), "還是同一天買進才測得到"); T.true(r.warn.some(w => w.startsWith(e.id + " 在 " + h[z - 3][0]) && /這段期間有成交/.test(w)), r.warn.join());
+  });
   it("開始日運氣:判斷不了防守的日子太多,那個開始日不算", () => {
     const x = drop("vix", "2025-06-02", "2025-06-25"), r = B.run(opt({ on: "2025-07-01" }), x); T.false(r.block, String(r.block)); T.true(!r.luck || r.luck.list.every(z => z.on > "2025-06-19"), JSON.stringify(r.luck && r.luck.list.map(z => z.on)));
   });

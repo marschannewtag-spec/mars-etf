@@ -59,23 +59,26 @@ describe("回測:和機器人是同一套策略", () => {
 
 describe("回測:不偷看未來", () => {
   it("每個月任選一天,把那天之後的價格全部改掉,之前的決定、資產、基準都不變", () => {
-    const seen = {}, days = BASE.days.filter((d, i) => { const m = d.slice(0, 7); if (seen[m] || i < 2 || d.slice(8) < "11") return false; seen[m] = 1; return true; });
-    T.true(days.length >= 20, "抽到 " + days.length + " 個月");
+    const seen = {}, days = BASE.days.filter((d, i) => { const m = d.slice(0, 7); if (seen[m]) return false; seen[m] = 1; return true; });
+    T.true(days.length >= 20, "抽到 " + days.length + " 個月"); let orders = 0;
     for (const d of days) {
       const mk = [1.13, 0.88].map(k => B.load(opt(), twist(RAW, d, k)));
       for (const m of mk) {
         const st = R.advance(R.create(opt()), m.raw).state, i = BASE.days.indexOf(d);
         T.eq(st.trades.filter(x => x.d <= d), BASE.state.trades.filter(x => x.d <= d), d + " 之前的交易變了");
         T.eq(st.days.slice(0, i + 1), BASE.state.days.slice(0, i + 1), d + " 之前的資產變了");
-        const pend = s => s.days.slice(0, i + 1).length && s.trades.filter(x => x.dec === d).map(x => x.id + x.side).sort();
-        /* 決定在 d 收盤做成,成交在下一天:改掉之後的價格,買賣哪些標的仍不變 */
-        T.eq(pend(st).filter(x => /sell/.test(x)), pend(BASE.state).filter(x => /sell/.test(x)), d + " 的賣出決定變了");
+        /* 每個月的第一個交易日就是換股日。只給到那一天的資料,和後面全部被改掉的資料,待成交的單要相同 */
+        const pend = raw => { const s = R.advance(R.create(opt()), cut(raw, CAL[CAL.indexOf(d) + 1])).state; return s.days[s.days.length - 1].d === d ? s.pend : "?"; };
+        const p = pend(m.raw); T.eq(p, pend(RAW), d + " 的買賣決定變了"); if (p && p.orders && p.orders.length) orders++;
         T.eq(B.basket(opt(), m, BASE.days).line.slice(0, i + 1), BASE.basket.v.slice(0, i + 1), d + " 之前的基準變了");
       }
     }
+    T.true(orders >= 20, "真的比到買賣單的次數 " + orders);
   });
   it("美股與指數只用前一天以前的收盤", () => {
-    const d = "2026-03-10", x = copy(RAW); for (const k of ["spx", "vix", "fx"]) x[k] = x[k].map(r => r[0] === d ? [d, r[1] * 1.03] : r);
+    const d = "2026-03-10", x = copy(RAW), to = { spx: 1, vix: 99, brent: 999, inr: 999 }; T.true(BASE.eps.some(e => !/^0/.test(e.id) && e.from < d && (!e.to || e.to > d)), "那天要持有美股才測得出來");
+    for (const k in to) x[k] = x[k].map(r => r[0] === d ? [d, to[k]] : r); x.fx = x.fx.map(r => r[0] === d ? [d, r[1] * 1.1] : r);
+    for (const k in x.px) if (!/^0/.test(k)) x.px[k] = x.px[k].map(r => r[0] === d ? [d, r[1] * 1.5] : r);
     const a = R.advance(R.create(opt()), x).state.days, i = BASE.days.indexOf(d);
     T.eq(a.slice(0, i + 1), BASE.state.days.slice(0, i + 1));
   });
@@ -209,6 +212,76 @@ describe("回測:壞資料會擋下,而且不附任何績效數字", () => {
   });
 });
 
+describe("回測:審查找到的漏洞", () => {
+  const drop = (k, a, b) => { const x = copy(RAW); x[k] = x[k].filter(r => r[0] < a || r[0] > b); return x; };
+  it("匯率、原油、盧比整段缺漏:不給結果;缺幾天:說出來", () => {
+    ["fx", "brent", "inr"].forEach(k => stop(drop(k, "2025-05-01", "2025-08-01"), /缺了|太多/));
+    const x = copy(RAW); x.brent = [x.brent[0]]; stop(x, /原油/);
+    T.true(B.run(opt(), drop("fx", "2025-06-02", "2025-06-06")).warn.some(w => /美元匯率/.test(w)));
+    const tw = opt().pool.filter(p => /^0/.test(p.id) && p.id !== "00653L"); T.false(B.run(opt({ pool: tw }), drop("fx", "2025-05-01", "2025-08-01")).block, "沒有美股時匯率不影響結果");
+  });
+  it("平均買進也不准用決定前就公開的美股價成交(美國休市要順延)", () => {
+    for (const on of ["2025-05-26", "2025-09-01"]) {
+      const o = opt({ on, pool: opt().pool.filter(p => /QLD|SOXL|EWY/.test(p.id)) }), r = B.run(o, RAW), i = r.basket.v.findIndex(v => v !== o.capital);
+      T.eq(r.days[i], { "2025-05-26": "2025-05-28", "2025-09-01": "2025-09-03" }[on], on + " 隔天的美股價還是休市前的,要再等一天"); T.true(r.state.trades[0].d >= r.days[i]);
+    }
+  });
+  it("單段報酬率的分母是實際投入最多時的本金,賣出再買回不重複算", () => {
+    const e = BASE.eps.filter(e => e.trades.filter(t => t.side === "buy").length > 1); T.true(e.length > 5, "要有加減碼的段落");
+    BASE.eps.forEach(e => { let net = 0, top = 0; e.trades.forEach(t => { net -= t.cash; top = Math.max(top, net); }); T.close(e.ret, e.pnl / top, 1e-12, e.id + e.from); });
+    T.true(e.some(e => e.pnl / e.paid !== e.ret), "至少一段和舊算法不同");
+  });
+  it("不存在的日期不可混進來", () => {
+    ["2025-hello", "2025-99-99", "2025-02-30", "", null].forEach(on => { const r = B.run(opt({ on }), RAW); T.true(r.block, String(on)); T.false(r.bot); });
+    const x = copy(RAW); x.px["00631L"].push(["2025-13-45", 10]); stop(x, /無效/); const y = copy(RAW); y.px.QLD[300] = [y.px.QLD[300][0], true]; stop(y, /無效/);
+  });
+  it("清單重複或不認得的代碼:不給結果", () => {
+    T.true(/重複/.test(B.run(opt({ pool: [{ id: "00631L", name: "a" }, { id: "00631L", name: "a" }] }), RAW).block.join()));
+    T.true(B.run(opt({ pool: [{ id: "2330", name: "x" }] }), RAW).block);
+  });
+  it("真的在證交所休市那天成交:不給結果;沒有成交只提醒", () => {
+    const x = copy(RAW), D = "2025-04-03"; /* 4 月第 3 天休市;把 4/1、4/2 之後的第一筆放在休市日 */
+    for (const k in x.px) if (/^0/.test(k)) { const h = x.px[k], i = h.findIndex(r => r[0] > D); h.splice(i, 0, [D, h[i - 1][1]]); }
+    const r = B.run(opt({ on: "2025-04-02" }), x); T.true(r.block && /休市/.test(r.block.join()), JSON.stringify(r.block)); T.false(r.bot);
+    T.false(B.run(opt({ on: "2025-05-05" }), x).block);
+  });
+  it("沒勾選 00631L 時,拿來比的 00631L 也要檢查跳動", () => {
+    const x = copy(RAW), i = x.px["00631L"].findIndex(r => r[0] >= "2025-03-03"); x.px["00631L"] = x.px["00631L"].map((r, q) => q < i ? [r[0], r[1] * 22] : r);
+    const r = B.run(opt({ pool: opt().pool.filter(p => p.id !== "00631L"), on: "2025-03-10" }), x); T.true(r.block && /00631L/.test(r.block.join()), JSON.stringify(r.block)); });
+  it("開始日運氣:用到壞資料的開始日要剔除,不影響主結果", () => {
+    const on = "2025-10-01", c = CAL.indexOf(on), x = copy(RAW), d = CAL[c - 127 - 8], i = x.px["00647L"].findIndex(r => r[0] === d);
+    x.px["00647L"] = x.px["00647L"].map((r, q) => q < i ? [r[0], r[1] * 4] : r); const r = B.run(opt({ on }), x); T.false(r.block, String(r.block));
+    T.true(r.luck.list.every(z => z.on > CAL[c - 12]), "最早的開始日 " + r.luck.list[0].on); T.true(B.run(opt({ on }), RAW).luck.n > r.luck.n);
+  });
+  it("某一檔美股的歷史較長:不可把其他標的誤判成晚來的,最早開始日不變", () => {
+    const x = copy(RAW); x.px.QLD = [["2023-10-02", x.px.QLD[0][1]]].concat(x.px.QLD); const l = B.earliest(opt(), B.load(opt(), x));
+    T.eq(l.later, BASE.lim.later); T.eq(l.first, BASE.lim.first); T.eq(l.data, BASE.lim.data);
+  });
+  it("平均買進:錢不夠買一股的先排除,剩下的平分,不抱一大筆閒錢", () => {
+    const r = B.run(opt({ capital: 10000, pool: ["00631L", "00670L", "00647L", "SGOV"].map(id => ({ id, name: id })) }), RAW);
+    T.eq(r.basket.none, ["SGOV"]); T.true(r.basket.cash < 500, "閒錢 " + r.basket.cash);
+    const x = copy(RAW); x.px.EWY = x.px.EWY.filter(q => q[0] >= "2025-01-02"); for (const k in x.px) x.px[k] = x.px[k].filter(q => q[0] !== "2026-10-23"); const s = B.run(opt({ capital: 20000 }), x);
+    T.true(s.basket.none.includes("EWY") && !s.basket.late.length, "買不起就不該先賣別的");
+  });
+  it("期間短時,比較的開始日至少重疊一半;輸贏用同一個 2% 門檻", () => {
+    const r = B.run(opt({ on: "2026-10-28" }), RAW), L = r.luck, i = d => CAL.indexOf(d); T.false(r.block, String(r.block));
+    L.list.forEach(x => T.true(i(x.to) - i(r.from) >= L.days / 2 - 1, x.on + "~" + x.to));
+    [BASE.luck, L].forEach(q => { T.eq(q.win + q.tie + q.lose, q.n); T.eq(q.winAll + q.tieAll + q.loseAll, q.n); });
+  });
+  it("比不出開始日運氣時要明說,不可無聲消失", () => {
+    const r = B.run(opt({ on: BASE.lim.first }), cut(RAW, CAL[CAL.indexOf(BASE.lim.first) + 40])); T.false(r.block, String(r.block)); T.eq(r.luck, null); T.true(r.say.limits.some(x => /開始日/.test(x) && /不知道|無法/.test(x)));
+  });
+  it("364 天不可寫成 12 個月;一定提到沒算進去的成本;小額差距不可寫成 0 萬", () => {
+    const end = Date.parse(BASE.to), on = CAL.filter(d => end - Date.parse(d) < 365 * 864e5)[0], s = B.run(opt({ on }), RAW).say; T.true(!/12 個月/.test(s.limits.join()) && /不到 1 年/.test(s.limits.join()), s.limits.join());
+    T.true(/加倍/.test(s.limits.join()) && /最低手續費/.test(s.limits.join()));
+    const say = B.say(Object.assign({}, BASE, { capital: 10000, bot: Object.assign({}, BASE.bot, { end: 10400 }), bench: Object.assign({}, BASE.bench, { end: 10100 }) })); T.true(!/ 0 萬/.test(say.title) && /300 元/.test(say.title), say.title);
+  });
+  it("贏 00631L 卻輸給平均買進:結論那一句就要說", () => {
+    const f = (a, b, c) => B.say(Object.assign({}, BASE, { bot: Object.assign({}, BASE.bot, { end: a }), bench: Object.assign({}, BASE.bench, { end: b }), basket: Object.assign({}, BASE.basket, { end: c }) }));
+    T.true(/但輸給平均買進/.test(f(15e5, 12e5, 18e5).title)); T.false(/輸給/.test(f(15e5, 12e5, 13e5).title)); T.true(f(15e5, 12e5, 18e5).lost && !f(15e5, 12e5, 13e5).lost);
+  });
+});
+
 describe("回測:門檻的邊界", () => {
   const each = (f, k) => { const x = copy(RAW); for (const i in x.px) if (E.isPos(+i[0]) || i[0] === "0") x.px[i] = f(x.px[i]); return x; };
   it("多出三個休市日的價格:不給結果", () => {
@@ -249,11 +322,12 @@ describe("回測:小問題要標出來,不補值", () => {
     x.px[e.id] = x.px[e.id].filter(r => r[0] !== d); const r = B.run(opt(), x);
     T.false(r.block, String(r.block)); T.true(r.warn.some(w => w.includes(e.id) && w.includes(d))); T.false(r.state.trades.some(q => q.id === e.id && q.d === d));
   });
-  it("持有中連續同價:標成可能停牌", () => {
-    const e = BASE.eps.find(e => /^0/.test(e.id) && (e.j || BASE.days.length) - e.i > 12), i = CAL.indexOf(BASE.days[e.i + 3]), x = copy(RAW), h = x.px[e.id], p = h[i][1];
-    const D = new Set(CAL.slice(i, i + 5)); x.px[e.id] = h.map(r => D.has(r[0]) ? [r[0], p] : r);
-    const r = B.run(opt(), x); if (r.block) return T.true(/單日/.test(r.block.join()));
-    T.true(r.warn.some(w => w.includes(e.id) && /停牌/.test(w)), r.warn.join());
+  it("持有中連續同價:標成可能停牌(台股與美股)", () => {
+    const flat = tw => { const e = BASE.eps.find(e => /^0/.test(e.id) === tw && (e.j || BASE.days.length) - e.i > 12), x = copy(RAW), h = x.px[e.id], i = h.findIndex(r => r[0] >= BASE.days[e.i + 3]);
+      /* 停在同一價,之後整段等比例接上,不製造跳動 */
+      const p = h[i][1], k = p / h[i + 4][1]; x.px[e.id] = h.map((r, q) => q < i ? r : q <= i + 4 ? [r[0], p] : [r[0], r[1] * k]);
+      const r = B.run(opt(), x); T.false(r.block, String(r.block)); T.true(r.warn.some(w => w.includes(e.id) && /停牌/.test(w)), e.id + r.warn.join()); };
+    flat(true); flat(false);
   });
 });
 

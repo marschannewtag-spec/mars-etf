@@ -2215,7 +2215,9 @@ const dayKey=function(){return todayTPE()+EG.usClose(Date.now()).d};
 async function start(){
   start.day=todayTPE();start.key=dayKey();
   /* 有持股或現金就直接月檢,由它一次抓齊,不先單獨抓訊號 */
-  if(LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0){await runCheck();return}
+  if(LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0){await runCheck();
+    /* 沒抓到就不算「這一天看過了」:下次切回來再試 */
+    if(marketLoadState!=="ready")start.key="";return}
   try{
     const got=await Promise.all([j("/signal"),
       j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),fetchHb(),
@@ -2231,15 +2233,25 @@ async function start(){
   }catch(e){
     if(marketLoadState!=="idle")return;
     const p=$("lampPill");p.className="pill risk";p.textContent="無法連線";
-    marketLoadState="error";Q.sig=null;renderHealth();
+    marketLoadState="error";Q.sig=null;start.key="";renderHealth();
     setVerdict("連不上資料來源","持倉資料沒有受影響。請確認網路後按「執行月度檢查」。（"+String(e)+"）","bad");
   }
 }
 start();
 /* 手機常把頁面留在背景好幾天,電腦常把頁面整天開著。台北換日或美股剛收盤之後,
    等於重新開啟:不沿用舊報價與舊訂單。切回來時查一次,開著時每分鐘查一次。 */
+/* 剛手動更新過:切回分頁時不要再撤下這份新結果 */
+$("btnCheck").addEventListener("click",function(){
+  const d=todayTPE(),k=dayKey();
+  if(fetchAll.now)fetchAll.now.then(function(){start.day=d;start.key=k},function(){});
+});
+/* 每分鐘查一次之間的空檔:按下套用的那一刻再確認一次,不把舊收盤價算的訂單寫進持倉 */
+$("sugBox").addEventListener("click",function(e){
+  if(e.target.id!=="btnApply"||(start.day===todayTPE()&&start.key===dayKey()))return;
+  e.stopImmediatePropagation();toast("這份訂單是用舊收盤價算的，正在重新檢查");$("btnCheck").click();
+},true);
 setInterval(function(){
-  if(document.hidden||fetchAll.now||(start.day===todayTPE()&&start.key===dayKey()))return;
+  if(document.hidden||fetchAll.now||!start.key||(start.day===todayTPE()&&start.key===dayKey()))return;
   /* 舊訂單先撤下。正在打字或正在確認貼上的庫存時不重抓,免得蓋掉輸入到一半的內容 */
   if($("sugBox").innerHTML||$("verdict").textContent==="本月無動作"){$("sugBox").innerHTML="";setVerdict("有新的收盤資料","剛才的結論已撤下。請重新執行月度檢查。","")}
   const f=document.activeElement;
@@ -2251,8 +2263,9 @@ setInterval(function(){
 document.addEventListener("visibilitychange",function(){
   if(document.hidden)return;
   syncTabs();
-  if(start.day===todayTPE()&&start.key===dayKey())return;
-  if(!fetchAll.now){Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan()}
+  /* 還在抓就等它抓完;它若是換日前發出的,下一分鐘的檢查會再抓一次 */
+  if(fetchAll.now||(start.day===todayTPE()&&start.key===dayKey()))return;
+  Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan();
   start();
 });
 </script></body></html>

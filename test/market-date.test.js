@@ -123,7 +123,7 @@ describe("資料日期 · 監控", () => {
     a.ok(!run(sig("2026-02-13", undefined, 7000), "2026-02-18T03:00").alerts.some(x => x.level === "stale")); a.ok(run(sig("2026-02-13", undefined, 7000), "2026-02-19T09:00").alerts.some(x => x.level === "stale"));
   });
   it("日期格式不對:報資料過期,不可靜默;抓資料前就記時間", a => {
-    ["2026-12-23T00:00:00Z", "2026/12/23"].forEach(d => [sig(d, "2026-12-23"), sig("2026-12-23", d)].forEach(s => a.ok(run(s, "2026-12-24T09:00").alerts.some(x => x.level === "stale"), d)));
+    ["2026-12-23T00:00:00Z", "2026/12/23"].forEach(d => [sig(d, "2026-12-23"), sig("2026-12-23", d)].forEach(s => a.ok(run(s, "2026-12-24T09:00").alerts.some(x => x.level === "stale" && !/Infinity/.test(x.detail)), d)));
     const src = fs.readFileSync(path.join(__dirname, "../monitor/check.js"), "utf8"), o = src.slice(src.indexOf("async function observe()")); a.ok(o.indexOf("now: Date.now()") > 0 && o.indexOf("now: Date.now()") < o.indexOf("await get("));
   });
   it("每次請求的網址都不同,繞過中間節點一整天的快取;並抓收盤價校正", a => {

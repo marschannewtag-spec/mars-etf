@@ -186,8 +186,9 @@ describe("回測:結果固定", () => {
   });
 });
 
+const stop = (raw, re) => { const r = B.run(opt(), raw); T.true(r.block && re.test(r.block.join()), JSON.stringify(r.block || "沒擋")); T.false(r.bot || r.say || r.state); };
+
 describe("回測:壞資料會擋下,而且不附任何績效數字", () => {
-  const stop = (raw, re) => { const r = B.run(opt(), raw); T.true(r.block && re.test(r.block.join()), JSON.stringify(r.block || "沒擋")); T.false(r.bot || r.say || r.state); };
   it("缺一檔", () => { const x = copy(RAW); delete x.px.QLD; stop(x, /少了 QLD/); });
   it("來源說沒有這個代碼", () => { const x = copy(RAW); x.px.QLD = []; stop(x, /QLD 沒有任何歷史/); });
   it("斷線:什麼都沒有", () => stop({ px: {} }, /少了/));
@@ -205,6 +206,31 @@ describe("回測:壞資料會擋下,而且不附任何績效數字", () => {
   it("壞掉的設定、資金、空清單", () => {
     T.true(B.run(opt({ capital: 5 }), RAW).block.length > 0); T.true(B.run(opt({ pool: [] }), RAW).block.length > 0);
     const c = R.defaults(); c.slippage = 9; T.true(B.run(opt({ cfg: c }), RAW).block.length > 0);
+  });
+});
+
+describe("回測:門檻的邊界", () => {
+  const each = (f, k) => { const x = copy(RAW); for (const i in x.px) if (E.isPos(+i[0]) || i[0] === "0") x.px[i] = f(x.px[i]); return x; };
+  it("多出三個休市日的價格:不給結果", () => {
+    const add = ["2025-02-28", "2025-04-03", "2025-05-30"], x = each(h => h.concat(add.map(d => [d, h.filter(r => r[0] < d).pop()[1]])).sort((a, b) => a[0] < b[0] ? -1 : 1));
+    add.forEach(d => T.true(B.TW_SHUT.includes(d), d + " 要是官方休市日")); stop(x, /多出 [345] 個台股休市日/);
+  });
+  it("缺 VIX 太多天:判斷不了防守,不給結果", () => {
+    const x = copy(RAW); x.vix = x.vix.filter(r => r[0] < "2025-06-02" || r[0] > "2025-06-25"); stop(x, /缺美股或 VIX/);
+  });
+  it("剛滿一年的開始日:比較用的每個開始日也都要滿一年", () => {
+    const end = Date.parse(BASE.to), on = CAL.filter(d => end - Date.parse(d) >= 365 * 864e5).pop(), r = B.run(opt({ on }), RAW);
+    T.true(r.bot.year !== null && r.luck.annual); r.luck.list.forEach(x => T.true(end - Date.parse(x.on) >= 365 * 864e5, x.on + " 不滿一年卻年化"));
+  });
+  it("可以選的最晚日子,不計最新一天;真的跑得出來", () => {
+    T.eq(BASE.lim.last, CAL[CAL.length - 2]); T.eq(BASE.lim.latest, CAL[CAL.length - 2 - B.MIN_DAYS]);
+    T.false(B.run(opt({ on: BASE.lim.latest }), RAW).block);
+  });
+  it("各段費用加總 = 總費用(含證交稅)", () => T.eq(BASE.eps.reduce((a, e) => a + e.fee, 0), BASE.fee));
+  it("平均買進:後來加入的那天,新舊每檔金額按檔數分,不多拿也不少拿", () => {
+    const x = copy(RAW), late = "00647L"; x.px[late] = x.px[late].filter(r => r[0] > "2024-08-01"); const r = B.run(opt({ capital: 1e8 }), x), L = r.basket.late[0];
+    T.eq(L.id, late); const n = r.basket.first, i = r.days.indexOf(L.d), p = x.px[late].find(q => q[0] === L.d)[1];
+    T.close(r.basket.units[late] * p / r.basket.v[i], 1 / (n + 1), 0.003, "新加入的比重");
   });
 });
 

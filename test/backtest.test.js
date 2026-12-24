@@ -245,6 +245,28 @@ describe("回測:文字說真話", () => {
   });
 });
 
+describe("回測:畫面只負責呈現", () => {
+  const html = require("fs").readFileSync(require("path").join(__dirname, "..", "index.html"), "utf8").replace(/\r\n/g, "\n");
+  const ui = html.slice(html.indexOf("/* ═══ 回測"), html.indexOf("  btForm();\n})();"));
+  it("找得到回測那一段,而且載入 engine/backtest.js", () => {
+    T.true(ui.length > 5000, "回測畫面程式"); T.true(html.includes('<script src="engine/backtest.js"></script>'), "script");
+  });
+  it("不寫任何存檔、不碰真實持倉", () => {
+    T.false(/setItem|removeItem|\bstore\(|\bsave\(|\bchange\(/.test(ui), "寫入");
+    T.false(/etf2x["']|\bS\.(units|cash|peak|hold)/.test(ui), "真實持倉");
+    T.true(/JSON\.parse\(localStorage\.getItem\(KEY\)/.test(ui), "只讀機器人設定,而且是複本");
+  });
+  it("選股、成交、基準都來自引擎,畫面不自己算", () => {
+    T.true(/BT\.run\(/.test(ui), "呼叫引擎");
+    T.false(/slippage|feeRate|taxRate|minScore|monthSma|derivedRisk|R\.advance/.test(ui), "第二套策略");
+  });
+  it("被擋下時只顯示原因;可信度提示緊接在結論裡", () => {
+    T.true(/if\(r\.block\)\{[\s\S]{0,400}?btSay\([\s\S]*?\}else\{T\.r=r/.test(ui), "擋下就不畫結果");
+    const a = ui.indexOf("esc(o.title)"), b = ui.indexOf("o.limits.map"), c = ui.indexOf("strip lead");
+    T.true(a > 0 && a < b && b < c, "結論 → 限制 → 數字");
+  });
+});
+
 describe("回測:歷史收盤價和官方一致", () => {
   const O = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "official-closes.json"), "utf8")).px;
   it("抽樣的標的與官方收盤價相符(分割前的要還原)", () => {

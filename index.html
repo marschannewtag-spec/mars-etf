@@ -471,7 +471,7 @@ body.private #view-robot .rb-private{display:none}
 .bt-read{grid-template-columns:repeat(4,minmax(0,1fr))}
 .bt-line{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
 .bt-line.dash{border-top-style:dashed}
-.rb-key i.bt-line{height:0;background:none;border-width:2px 0 0}
+.rb-key i.bt-line{width:20px;height:0;background:none;border-width:2px 0 0}
 .rb-key i.bt-line.dash{border-top-style:dashed}
 .rb-key i.bt-line.dot{border-top:1px dotted}
 .bt-f{border:0;min-width:0}
@@ -2471,7 +2471,7 @@ document.addEventListener("change",function(e){
     k[0].setAttribute("x1",x);k[0].setAttribute("x2",x);
     v.forEach(function(y,q){const c=k[q+1];c.style.display=y==null?"none":"";if(y!=null){c.setAttribute("cx",x);c.setAttribute("cy",G.Y(y))}});
     const what=r.risk[i]===1?"防守":r.risk[i]===0?"進攻":"無法判斷";
-    const cell=function(c,n,y,dd,ds){return "<div><span><i class='bt-line"+(ds?" dash":"")+"' style='border-color:var("+c+")'></i>"+n+"</span>"+(y==null?"缺價":BT.wan(y))+"<span>"+(y==null?"":pct(y/r.capital-1)+"，跌 "+p1(-dd))+"</span></div>"};
+    const cell=function(c,n,y,dd,ds){return "<div><span><i class='bt-line"+(ds?" dash":"")+"' style='border-color:var("+c+")'></i>"+n+"</span>"+(y==null?"缺價":BT.wan(y))+"<span>"+(y==null?"":pct(y/r.capital-1)+"，離高點 "+p1(dd))+"</span></div>"};
     $("btRead").innerHTML="<div><span>日期</span>"+d+"<span>"+what+"</span></div>"+cell("--positive",N3[0],v[2],r.bot.dd[i])+cell("--muted",N3[1],v[0],r.bench.dd[i])+cell("--text",N3[2],v[1],r.basket.dd[i],1);
     const own=r.eps.filter(function(e){return i>=e.i&&(e.j==null||i<e.j)}).map(function(e){return [e.id,e.w[i-e.i]]}).sort(function(a,b){return b[1]-a[1]});
     const day=r.state.days[i],cash=day.e==null?null:day.c/day.e,mark=r.marks.filter(function(m){return m.d===d})[0];

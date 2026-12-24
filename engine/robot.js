@@ -31,7 +31,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (EG) {
   "use strict";
   if (!EG) throw new Error("robot.js 需要先載入 engine/engine.js");
-  var isPos = EG.isPos;
+  var isPos = EG.isPos, monthSma = EG.monthSma;
 
   /* ── 策略設定 ────────────────────────────────────────────────────────
      所有可調的策略數字都在這裡,每一項附中文說明。畫面的設定表由這份產生。
@@ -301,17 +301,6 @@
     if (!m.vix.length) lack.push("VIX");
     if (us && !m.fx.length) lack.push("美元匯率");
     return m;
-  }
-
-  /** SPX 12 月均線:最近 SMA_MONTHS 個月的月底收盤平均,含當月最新一筆。
-      與 Worker /signal 的 sma12m 同一個算法(2026-12-21 對出 7311.35)。資料不足回 null */
-  function monthSma(h, i) {
-    var sum = 0, n = 0, m = "";
-    for (; i >= 0 && n < EG.PARAMS.SMA_MONTHS; i--) {
-      var k = h[i][0].slice(0, 7);
-      if (k !== m) { m = k; sum += h[i][1]; n++; }
-    }
-    return n === EG.PARAMS.SMA_MONTHS ? sum / n : null;
   }
 
   /**

@@ -63,7 +63,8 @@ const RETRY_MS = +(process.env.ETF_RETRY_MS || 15000);
 async function get(p) {
   for (let n = 1; ; n++) {
     try {
-      const r = await fetch(WORKER + p, { signal: AbortSignal.timeout(TIMEOUT) });
+      /* 中間節點會把 /signal 快取一整天(2026-12-21、22 兩班拿到同一份盤中數字),帶時間繞過 */
+      const r = await fetch(WORKER + p + (p.includes("?") ? "&" : "?") + "v=" + Date.now(), { signal: AbortSignal.timeout(TIMEOUT) });
       if (!r.ok) throw new Error(`${p} → HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
@@ -87,6 +88,11 @@ async function observe() {
     const fx = await get("/fx");
     obs.fx = (fx && fx.last && Number.isFinite(+fx.last[1])) ? +fx.last[1] : null;
   } catch (e) { obs.fx = null; }
+  /* /signal 是最新成交價,美股盤中抓到的不是收盤價(2026-12-05 因此漏掉風險期開始)。
+     換成最近一個已收盤交易日的數字;抓不到收盤價時由 evaluate 決定不宣布翻轉 */
+  obs.now = Date.now();
+  const closes = await get("/quotes?symbols=" + encodeURIComponent("^GSPC,^VIX")).catch(() => null);
+  obs.signal = E.settleSignal(obs.signal, closes, obs.now);
   obs.ok = true;
   return obs;
 }
@@ -149,7 +155,8 @@ function evaluate(prev, obs, today) {
 
   /* 3. 資料過期 */
   const stale = E.staleDays(sig, today);
-  if (stale > E.PARAMS.STALE) {
+  /* 連假時最新收盤本來就可能超過 4 天,那不是上游停更 */
+  if (stale > E.PARAMS.STALE && E.openDaysBehind(sig, obs.now || today) > 0) {
     /* 標題不可含天數:天數每天加一會讓標題每天不同,去重永遠對不上,
        上游停更七天就開七個 Issue。天數放內文,標題保持固定。 */
     push("stale", STATUS.stale,
@@ -169,6 +176,9 @@ function evaluate(prev, obs, today) {
     /* 哪一邊對還不知道:不宣布風險期開始或結束,也不關掉原本那則,心跳沿用上一次的 */
     if (prev) state.riskFlag = prev.riskFlag;
   }
+
+  /* 盤中價不能宣布風險期開始或結束,沿用上一次的,等收盤 */
+  if (sig.live && prev) state.riskFlag = prev.riskFlag;
 
   /* 5. 風險旗標翻轉——最需要立刻知道的一件事
      兩個方向都開新 Issue:翻轉本身是要動手的事,通知不能只靠舊 Issue 的留言。

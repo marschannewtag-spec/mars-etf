@@ -492,6 +492,7 @@ body.private #view-robot .rb-private{display:none}
     </div>
   </div>
 
+  <div class="note wn" id="heroWhy" role="status" style="margin:0 0 var(--gap)" hidden></div>
   <!-- 一句話結論。原本要讀完整張訂單清單才知道這個月要不要動。 -->
   <div class="verdictCard">
     <div class="vhead"><span class="pill" id="lampPill">連線中…</span></div>
@@ -922,7 +923,10 @@ function badNum(e,old){
   if(!(e.validity&&e.validity.badInput))return false;
   e.value=old;toast("那一格不是有效的數字，已放回原本的 "+old);return true;
 }
-async function j(p){const r=await fetch(S.worker+p,{signal:AbortSignal.timeout(15000),cache:"no-store"});if(!r.ok)throw p+" "+r.status;return r.json()}
+/* Worker 的回應准許中間節點快取(/signal、/quotes 一整天),瀏覽器的 no-store 管不到那一層,
+   會拿到前一天盤中的舊數字。網址帶上每 5 分鐘換一次的參數,同一份最多用 5 分鐘。 */
+const fresh=function(p){return p+(p.indexOf("?")<0?"?":"&")+"v="+Math.floor(Date.now()/3e5)};
+async function j(p){const r=await fetch(S.worker+fresh(p),{signal:AbortSignal.timeout(15000),cache:"no-store"});if(!r.ok)throw p+" "+r.status;return r.json()}
 /* 單一標的取價:realtime → month_daily 末筆 → /quotes 三段 fallback */
 async function fetchPx(i){
   const id=encodeURIComponent(i.id);
@@ -966,20 +970,23 @@ async function fetchOnce(){
     j("/signal"),
     j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),
     fetchHb(),
-  ].concat(list.map(function(i){return fetchPx(i).then(null,function(){return null})})));}
+  ].concat(list.map(function(i){return fetchPx(i).then(null,function(){return null})}),[
+    /* 歷史收盤:引擎用它把盤中價換成收盤價 */
+    j("/quotes?symbols="+encodeURIComponent("^GSPC,^VIX")).then(null,function(){return null})]));}
   catch(e){
     Q={px:{},fx:null,sig:null,hb:null};marketLoadState="error";
     render(false);
     setVerdict("暫停操作","本次資料更新失敗，舊訂單與報價已撤下。請稍後按「執行月度檢查」。","bad");
     throw e;
   }
-  Q.sig=res[0];
   Q.fx=res[1];
   Q.hb=res[2];
   /* 重建整份報價表,避免已刪除標的的舊價殘留 */
   const px={};list.forEach(function(i,ix){px[i.id]=res[ix+3]});
   Q.px=px;
+  /* 到這裡資料都抓到了,之後出錯就是計算問題,不是連線問題 */
   marketLoadState="ready";
+  Q.sig=EG.settleSignal(res[0],res[res.length-1],Date.now());
   render(false);
   setVerdict("資料已更新","請執行月度檢查，重新產生本月結論與訂單。","");
 }
@@ -1073,15 +1080,22 @@ function render(mutate){
      資料的新鮮度應該直接寫在臉上,不是埋在灰字裡讓人自己算。 */
   const asof=(s.asof&&s.asof.spx)?EG.oldestAsof(s):null;
   const days=asof?EG.staleDays(s,todayTPE()):null;
-  /* 「4 天前」是週末造成的假警報:週五收盤的資料在週二看就是 4 個日曆天,
-     但那段期間只有週一一個交易日,而且那就是最新的收盤價。使用者看到
-     「4 天前」以為資料壞了。閘門仍用日曆天(STALE 是策略參數),
-     這裡只把落後程度換成人看得懂的單位。 */
-  const open=asof?EG.openDaysBehind(s,todayTPE()):null;
+  /* 顯示講美股交易日:週五收盤的資料在週二看是 4 個日曆天,但只差一個交易日。
+     比的是「現在應該已經有的最新收盤」,台北清晨還沒收盤、美股休市都不算落後。
+     閘門仍用日曆天(STALE 是策略參數)。 */
+  const open=asof?EG.openDaysBehind(s,Date.now()):null,fr=EG.freshness(s,Date.now());
   const stamp=$("heroAsof");
-  stamp.textContent="資料日期 "+(asof||"—")
-    +(Number.isFinite(open)?(open<=0?" · 最新收盤":" · 落後 "+open+" 個交易日"):"");
-  stamp.className="stamp"+(Number.isFinite(open)&&open>=2?" wn":"");
+  stamp.textContent=!asof?"資料日期 —":s.live?"美股盤中價 "+asof+" · 不是收盤價"
+    :fr.kind==="behind"?"資料只到 "+asof+" · 少 "+(Number.isFinite(open)?open:"很多")+" 個交易日"
+    :"美股收盤 "+asof+(fr.kind==="shut"?" · 已是最新（今天"+(fr.shut==="週末"?"週末":fr.shut)+"休市）":" · 已是最新");
+  stamp.className="stamp"+(asof&&(fr.kind==="behind"||s.live)?" wn":"");
+  const late=[];
+  if(asof&&fr.kind==="behind")late.push("缺"+fr.lacks.join("和")+"：應該要有 "+fr.want+" 的收盤，現在只到 "+asof+"。"
+    +(days>P.STALE?"已超過 "+P.STALE+" 天，本月建議暫停。":"還在 "+P.STALE+" 天的容許範圍內，建議照給，但風險燈號是用較舊的收盤算的。")
+    +"下一步：過幾分鐘再按「執行月度檢查」；明天還是這樣，就是資料來源停了，先不要照建議下單。");
+  if(asof&&fr.kind!=="behind"&&days>P.STALE)late.push("中間遇到休市，最新收盤已經是 "+days+" 天前，所以先不給建議。等下一次美股收盤（台北時間清晨）後再檢查。");
+  if(asof&&!fr.known)late.push("程式裡沒有這一年的美股休市日，落後天數可能多算。");
+  $("heroWhy").textContent=late.join("");$("heroWhy").hidden=!late.length;
   stamp.title=Number.isFinite(days)
     ?"日曆天 "+days+" 天(過期閘門門檻 "+P.STALE+" 天，數的是日曆天)"
     :"沒有資料日期";
@@ -2197,16 +2211,18 @@ document.addEventListener("change",function(e){
   }
   try{draw()}catch(e){box.innerHTML="<button class='sec' data-restore>從備份還原</button>";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
 })();
+const dayKey=function(){return todayTPE()+EG.usClose(Date.now()).d};
 async function start(){
-  start.day=todayTPE();
+  start.day=todayTPE();start.key=dayKey();
   /* 有持股或現金就直接月檢,由它一次抓齊,不先單獨抓訊號 */
   if(LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0){await runCheck();return}
   try{
     const got=await Promise.all([j("/signal"),
-      j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),fetchHb()]);
+      j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),fetchHb(),
+      j("/quotes?symbols="+encodeURIComponent("^GSPC,^VIX")).then(null,function(){return null})]);
     /* 等待期間使用者已經按了月檢:以那一次為準,不拿這份蓋掉 */
     if(marketLoadState!=="idle")return;
-    Q.sig=got[0];Q.fx=got[1];Q.hb=got[2];
+    Q.sig=EG.settleSignal(got[0],got[3],Date.now());Q.fx=got[1];Q.hb=got[2];
     const sigErr=sigBad(Q.sig);
     /* 燈號由 render 依 sigBad 自行 fail closed,這裡只補上具體原因 */
     if(sigErr){render(false);setVerdict("市場訊號無效",sigErr,"bad");return}
@@ -2220,11 +2236,22 @@ async function start(){
   }
 }
 start();
-/* 手機常把頁面留在背景好幾天。換日後回來等於重新開啟,不沿用舊報價與舊訂單 */
+/* 手機常把頁面留在背景好幾天,電腦常把頁面整天開著。台北換日或美股剛收盤之後,
+   等於重新開啟:不沿用舊報價與舊訂單。切回來時查一次,開著時每分鐘查一次。 */
+setInterval(function(){
+  if(document.hidden||fetchAll.now||(start.day===todayTPE()&&start.key===dayKey()))return;
+  /* 舊訂單先撤下。正在打字或正在確認貼上的庫存時不重抓,免得蓋掉輸入到一半的內容 */
+  if($("sugBox").innerHTML||$("verdict").textContent==="本月無動作"){$("sugBox").innerHTML="";setVerdict("有新的收盤資料","剛才的結論已撤下。請重新執行月度檢查。","")}
+  const f=document.activeElement;
+  if((f&&/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))||$("pasteOut").innerHTML)return;
+  Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan();
+  start();
+  if(go.robot&&$("view-robot").classList.contains("active"))go.robot();
+},60000);
 document.addEventListener("visibilitychange",function(){
   if(document.hidden)return;
   syncTabs();
-  if(start.day===todayTPE())return;
+  if(start.day===todayTPE()&&start.key===dayKey())return;
   if(!fetchAll.now){Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan()}
   start();
 });

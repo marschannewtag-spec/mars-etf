@@ -474,6 +474,105 @@
     return Number.isFinite(d) ? (d > 35 ? d : null) : 0;
   }
 
+  /* ── 美股收盤日 ────────────────────────────────────────────────
+     來源:NYSE 官方 https://www.nyse.com/markets/hours-calendars(2026-12-24 查)。
+     只收官方公布的年份,用到沒有的年份時 usClose().known 是 false,畫面要說出來。
+     每年底到同一頁補下一年。1 = 全天休市,寫成名稱給畫面用。 */
+  var US_CLOSED = {
+    "2026-01-01": "元旦", "2026-01-19": "金恩紀念日", "2026-02-16": "華盛頓誕辰", "2026-04-03": "耶穌受難日",
+    "2026-05-25": "陣亡將士紀念日", "2026-06-19": "六月節", "2026-07-03": "國慶日補假", "2026-09-07": "勞動節",
+    "2026-11-26": "感恩節", "2026-12-25": "聖誕節",
+    "2027-01-01": "元旦", "2027-01-18": "金恩紀念日", "2027-02-15": "華盛頓誕辰", "2027-03-26": "耶穌受難日",
+    "2027-05-31": "陣亡將士紀念日", "2027-06-18": "六月節補假", "2027-07-05": "國慶日補假", "2027-09-06": "勞動節",
+    "2027-11-25": "感恩節", "2027-12-24": "聖誕節補假",
+    "2028-01-17": "金恩紀念日", "2028-02-21": "華盛頓誕辰", "2028-04-14": "耶穌受難日", "2028-05-29": "陣亡將士紀念日",
+    "2028-06-19": "六月節", "2028-07-04": "國慶日", "2028-09-04": "勞動節", "2028-11-23": "感恩節", "2028-12-25": "聖誕節"
+  };
+  /* 紐約時間 13:00 提早收盤 */
+  var US_EARLY = { "2026-11-27": 1, "2026-12-24": 1, "2027-11-26": 1, "2028-07-03": 1, "2028-11-24": 1 };
+  var US_YEARS = [2026, 2028];
+  var SETTLE_MIN = 30; /* 收盤後 30 分鐘才當成定案:VIX 比股市晚 15 分鐘收,來源也要時間更新 */
+
+  function usOpen(d) { var w = new Date(d).getUTCDay(); return w !== 0 && w !== 6 && !US_CLOSED[d]; }
+  function addDay(d, n) { return new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10); }
+
+  /**
+   * 某個時刻「已經收盤」的最近一個美股交易日。t 是毫秒或日期字串;
+   * 字串 YYYY-MM-DD 當成台北當天早上 8 點(前一晚的美股一定收盤了)。
+   * 時區交給瀏覽器內建的資料庫,夏令與冬令不必自己算。
+   * 回傳 {d, known: 用到的年份都有官方休市表, shut: 紐約今天整天不開盤的原因或空字串}
+   */
+  function usClose(t) {
+    var ms = typeof t === "string" ? Date.parse(t) : +t, p = {};
+    if (!Number.isFinite(ms)) return { d: null, known: false, shut: "" };
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
+    var ny = p.year + "-" + p.month + "-" + p.day, min = +p.hour * 60 + +p.minute, d = ny;
+    if (!usOpen(d) || min < (US_EARLY[d] ? 780 : 960) + SETTLE_MIN) do { d = addDay(d, -1); } while (!usOpen(d));
+    var ok = function (x) { return +x.slice(0, 4) >= US_YEARS[0] && +x.slice(0, 4) <= US_YEARS[1]; };
+    return { d: d, known: ok(d) && ok(ny), shut: usOpen(ny) ? "" : US_CLOSED[ny] || "週末" };
+  }
+
+  /**
+   * 市場資料現在是哪一種狀態,給畫面用。閘門不看這裡(閘門看 staleDays 與 STALE)。
+   * kind:latest 已是最新收盤;shut 也是最新,而且今天休市所以不會有新的;
+   *       behind 真的落後,lacks 是缺哪一項、n 是少幾個交易日;none 沒有日期
+   */
+  function freshness(s, t) {
+    var c = usClose(t), n = openDaysBehind(s, t), a = (s && s.asof) || {};
+    if (!c.d || !Number.isFinite(n) && !Number.isFinite(Date.parse(oldestAsof(s)))) return { kind: "none", want: c.d, known: c.known, n: n, lacks: [] };
+    var lacks = [["S&P 500", a.spx], ["VIX", a.vix]].filter(function (x) { return x[1] != null && x[1] < c.d; }).map(function (x) { return x[0]; });
+    return { kind: n > 0 ? "behind" : c.shut ? "shut" : "latest", want: c.d, known: c.known, shut: c.shut, n: n, lacks: lacks };
+  }
+
+  /** 最近 SMA_MONTHS 個月的月底收盤平均,含當月最新一筆;i 是最後一筆的位置。
+      與 Worker /signal 的 sma12m 同一個算法(2026-12-21 對出 7311.35)。資料不足回 null */
+  function monthSma(h, i) {
+    var sum = 0, n = 0, m = "";
+    for (; i >= 0 && n < PARAMS.SMA_MONTHS; i--) {
+      var k = h[i][0].slice(0, 7);
+      if (k !== m) { m = k; sum += h[i][1]; n++; }
+    }
+    return n === PARAMS.SMA_MONTHS ? sum / n : null;
+  }
+
+  /**
+   * 把 /signal 校正成「最近一個已收盤交易日」的數字。
+   *
+   * /signal 給的是最新成交價:美股盤中抓到的不是收盤價,而且會被快取整整一天。
+   * 2026-12-05 盤中 7332 在均線之上,當天收盤 7297 其實已經跌破——照盤中價就會漏掉風險期。
+   * quotes 是 /quotes?symbols=^GSPC,^VIX 的回應(歷史收盤);抓不到就傳 null。
+   *
+   * - 有收盤價:用它重組數字與旗標(旗標原本就和指標矛盾的不修,留給閘門擋)
+   * - 沒有收盤價、而 /signal 帶的是還沒收盤那天:標 live,閘門會擋下
+   */
+  function settleSignal(s, quotes, t) {
+    if (validateSignal(s)) return s;
+    var top = usClose(t).d;
+    if (!top) return s;
+    var cut = function (k) {
+      var h = quotes && quotes[k] && quotes[k].history;
+      return (Array.isArray(h) ? h : []).filter(function (r) {
+        return Array.isArray(r) && /^\d{4}-\d\d-\d\d$/.test(r[0]) && isPos(+r[1]) && r[0] <= top;
+      }).map(function (r) { return [r[0], +r[1]]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+    };
+    var x = cut("^GSPC"), v = cut("^VIX"), i = x.length - 1, a = s.asof;
+    var sma = monthSma(x, i), live = a.spx > top || (a.vix != null && a.vix > top);
+    /* 收盤價比 /signal 還舊:沒有更好的可換 */
+    if (sma === null || !v.length || (x[i][0] < a.spx && a.spx <= top)) return live ? Object.assign({}, s, { live: true }) : s;
+    if (riskAgrees(s) === false) return s;
+    v = v.filter(function (r) { return r[0] <= x[i][0]; });
+    if (!v.length) return live ? Object.assign({}, s, { live: true }) : s;
+    var vx = v[v.length - 1], out = Object.assign({}, s, {
+      asof: { spx: x[i][0], vix: vx[0] },
+      spx: { last: x[i][1], sma12m: Math.round(sma * 100) / 100, below: x[i][1] < Math.round(sma * 100) / 100 },
+      vix: { last: vx[1], threshold: PARAMS.VIX_THRESHOLD, above: vx[1] > PARAMS.VIX_THRESHOLD }
+    });
+    out.risk_flag = derivedRisk(out);
+    return out;
+  }
+
   /**
    * 市場資料落後幾個「交易日」。
    *
@@ -484,19 +583,16 @@
    * 閘門仍用日曆天——STALE 是策略參數,不在這裡改。這個只負責把
    * 落後程度換成人看得懂的單位。
    *
-   * shortcut: 不含美股假日表,國定假日會多算一天;要更準需要假日資料來源。
+   * 比的是「現在應該已經有的最新收盤」(usClose),不是台北今天:
+   * 台北清晨美股還沒收盤、美股休市,都不算落後。
    */
-  function openDaysBehind(s, today) {
+  function openDaysBehind(s, t) {
     if (!s || !s.asof || !s.asof.spx) return Infinity;
-    var a = Date.parse(oldestAsof(s)), t = Date.parse(today);
-    if (!Number.isFinite(a) || !Number.isFinite(t)) return Infinity;
-    if (t - a > 366 * 864e5) return Infinity; /* 超過一年不必逐日數 */
-    /* 資料比今天新時迴圈一次都不跑,自然回 0——不另外加一道判斷 */
+    var a = oldestAsof(s), z = usClose(t).d;
+    if (!z || !Number.isFinite(Date.parse(a))) return Infinity;
+    if (Date.parse(z) - Date.parse(a) > 366 * 864e5) return Infinity; /* 超過一年不必逐日數 */
     var n = 0;
-    for (var d = a + 864e5; d < t; d += 864e5) {
-      var w = new Date(d).getUTCDay();
-      if (w !== 0 && w !== 6) n++;
-    }
+    for (var d = addDay(a, 1); d <= z; d = addDay(d, 1)) if (usOpen(d)) n++;
     return n;
   }
 
@@ -600,6 +696,7 @@
     if (riskAgrees(signal, P) === false) {
       out.push("風險旗標與原始指標不一致:來源說" + (signal.risk_flag ? "風險期" : "正常期") + ",S&P 500 與 VIX 算出來卻相反");
     }
+    if (signal && signal.live) out.push("美股還沒收盤,而且抓不到上一個收盤價;盤中價不能拿來判斷風險,請稍後再試");
     if (!list.length) out.push("尚未設定任何標的(請至設定頁填入代碼)");
     var dup = duplicates(ctx.inst), lost = orphans(ctx);
     if (dup.length) out.push("標的代碼重複:" + dup.join("、") + "(請到「設定」的目標配置刪掉多的那一列)");
@@ -1276,7 +1373,7 @@
     tierTarget: tierTarget, advanceTier: advanceTier, computeState: computeState,
     validateSignal: validateSignal, derivedRisk: derivedRisk, riskAgrees: riskAgrees,
     validateImport: validateImport, staleDays: staleDays, oldestAsof: oldestAsof, freshPrice: freshPrice, signalDoubt: signalDoubt, diffHoldings: diffHoldings,
-    openDaysBehind: openDaysBehind, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
+    openDaysBehind: openDaysBehind, usClose: usClose, freshness: freshness, settleSignal: settleSignal, monthSma: monthSma, monitorLag: monitorLag, backupDue: backupDue, auditWeights: auditWeights,
     tripwireArmed: tripwireArmed, tripwireHeld: tripwireHeld, snapshot: snapshot, seenOk: seenOk, sinceLast: sinceLast, answerJump: answerJump, peakAfterFlow: peakAfterFlow, orphans: orphans, duplicates: duplicates, gateReasons: gateReasons, cashTWDAfter: cashTWDAfter,
     makePlan: makePlan, planReasons: planReasons, cashTarget: cashTarget, checkInvariants: checkInvariants
   };

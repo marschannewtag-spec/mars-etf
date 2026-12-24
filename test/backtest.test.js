@@ -253,6 +253,7 @@ describe("回測:審查找到的漏洞", () => {
     let r = go("spx", "2025-05-01", "2025-05-31", "2025-07-01"); T.true(r.block && /S&P 500/.test(r.block.join()), "只影響均線的缺口"); r = go("vix", "2025-08-01", "2025-08-20", "2025-07-01"); T.true(r.block && /VIX/.test(r.block.join()));
     const all = drop("spx", "2025-05-01", "2025-05-31"), out = h => h.filter(q => q[0] < "2025-05-01" || q[0] > "2025-05-31"); all.vix = out(all.vix); for (const k in all.px) if (!/^0/.test(k)) all.px[k] = out(all.px[k]);
     r = B.run(opt({ on: "2025-10-01", pool: opt().pool.filter(p => /^0/.test(p.id) && p.id !== "00653L") }), all); T.true(r.block && /S&P 500/.test(r.block.join()), "全部美股一起缺也要看得出來");
+    const y = copy(RAW), odd = new Set(["2025-08-05", "2025-08-13", "2025-09-10", "2025-10-08", "2025-11-12", "2025-12-10"]); y.spx = y.spx.filter(q => !odd.has(q[0])); T.true((B.run(opt({ on: "2025-07-01" }), y).block || []).some(w => /S&P 500.*6 個交易日/.test(w)), "分散缺 6 天");
     r = go("spx", "2025-08-13", "2025-08-13", "2025-07-01"); T.false(r.block, String(r.block)); T.true(r.warn.some(w => /S&P 500.*2025-08-13/.test(w)), r.warn.join());
   });
   it("開始日運氣:判斷不了防守的日子太多,那個開始日不算", () => {

@@ -443,6 +443,7 @@
   function signalDoubt(s, today, P) {
     P = P || PARAMS;
     if (riskAgrees(s, P) === false) return "風險燈號與指標不一致";
+    if (s && s.live) return "美股還沒收盤,拿不到收盤價";
     return staleDays(s, today) > P.STALE ? "市場資料過期" : "";
   }
 
@@ -503,7 +504,7 @@
    * 回傳 {d, known: 用到的年份都有官方休市表, shut: 紐約今天整天不開盤的原因或空字串}
    */
   function usClose(t) {
-    var ms = typeof t === "string" ? Date.parse(t) : +t, p = {};
+    var ms = typeof t === "string" ? Date.parse(t) : t == null ? NaN : +t, p = {};
     if (!Number.isFinite(ms)) return { d: null, known: false, shut: "" };
     new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23",
       year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
@@ -550,12 +551,13 @@
   function settleSignal(s, quotes, t) {
     if (validateSignal(s)) return s;
     var top = usClose(t).d;
-    if (!top) return s;
+    /* 日期看不懂就原樣留給閘門擋,不可用歷史收盤默默蓋掉 */
+    if (!top || !/^\d{4}-\d\d-\d\d$/.test(s.asof.spx)) return s;
     var cut = function (k) {
       var h = quotes && quotes[k] && quotes[k].history;
       return (Array.isArray(h) ? h : []).filter(function (r) {
         return Array.isArray(r) && /^\d{4}-\d\d-\d\d$/.test(r[0]) && isPos(+r[1]) && r[0] <= top;
-      }).map(function (r) { return [r[0], +r[1]]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+      }).map(function (r) { return [r[0], +r[1]]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
     };
     var x = cut("^GSPC"), v = cut("^VIX"), i = x.length - 1, a = s.asof;
     var sma = monthSma(x, i), live = a.spx > top || (a.vix != null && a.vix > top);
@@ -564,12 +566,16 @@
     if (riskAgrees(s) === false) return s;
     v = v.filter(function (r) { return r[0] <= x[i][0]; });
     if (!v.length) return live ? Object.assign({}, s, { live: true }) : s;
-    var vx = v[v.length - 1], out = Object.assign({}, s, {
+    /* 訊號裡的 VIX 已經收盤、而且比歷史收盤新:用新的。舊 VIX 會把風險期誤判成正常期 */
+    var vx = v[v.length - 1], av = a.vix || a.spx;
+    if (av <= top && vx[0] < av) vx = [av, +s.vix.last];
+    var out = Object.assign({}, s, {
       asof: { spx: x[i][0], vix: vx[0] },
       spx: { last: x[i][1], sma12m: Math.round(sma * 100) / 100, below: x[i][1] < Math.round(sma * 100) / 100 },
       vix: { last: vx[1], threshold: PARAMS.VIX_THRESHOLD, above: vx[1] > PARAMS.VIX_THRESHOLD }
     });
     out.risk_flag = derivedRisk(out);
+    delete out.live;
     return out;
   }
 

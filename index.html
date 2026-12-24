@@ -825,7 +825,7 @@ const INV=function(){return EG.weightSum(INST)};
 const $=function(id){return document.getElementById(id)};
 const fin=EG.isPos;
 /* 台北時間的今天:引擎用它比對 asof 判斷過期,用 UTC 會在台灣的凌晨差一天 */
-const todayTPE=function(){return new Date(Date.now()+8*3600e3).toISOString().slice(0,10)};
+const todayTPE=function(t){return new Date((t||Date.now())+8*3600e3).toISOString().slice(0,10)};
 const fmt=function(n,d){d=d||0;return Number.isFinite(n)?n.toLocaleString("zh-TW",{maximumFractionDigits:d,minimumFractionDigits:d}):"—"};
 /* 凡是標的名稱/代碼、changelog、Worker 回傳值進 innerHTML 都要過這一關:
    未跳脫時名稱含 " 會截斷輸入框並在下次存檔寫回損毀值,匯入他人 JSON 更等於執行任意 HTML */
@@ -979,7 +979,7 @@ function badNum(e,old){
 }
 /* Worker 的回應准許中間節點快取(/signal、/quotes 一整天),瀏覽器的 no-store 管不到那一層,
    會拿到前一天盤中的舊數字。網址帶上每 5 分鐘換一次的參數,同一份最多用 5 分鐘。 */
-const fresh=function(p){return p+(p.indexOf("?")<0?"?":"&")+"v="+Math.floor(Date.now()/3e5)};
+const fresh=function(p){return p+(p.indexOf("?")<0?"?":"&")+"v="+Math.floor(Date.now()/3e5)+(fresh.n?"."+fresh.n:"")};
 async function j(p){const r=await fetch(S.worker+fresh(p),{signal:AbortSignal.timeout(15000),cache:"no-store"});if(!r.ok)throw p+" "+r.status;return r.json()}
 /* 單一標的取價:realtime → month_daily 末筆 → /quotes 三段 fallback */
 async function fetchPx(i){
@@ -1009,6 +1009,7 @@ async function fetchAll(){
   return fetchAll.now;
 }
 async function fetchOnce(){
+  const at=Date.now();
   /* 所有抓價入口共用失效處理,不能只在月檢撤下舊建議。 */
   $("sugBox").replaceChildren();$("addOut").replaceChildren();
   Q={px:{},fx:null,sig:null,hb:null};
@@ -1039,7 +1040,7 @@ async function fetchOnce(){
   const px={};list.forEach(function(i,ix){px[i.id]=res[ix+3]});
   Q.px=px;
   /* 到這裡資料都抓到了,之後出錯就是計算問題,不是連線問題 */
-  marketLoadState="ready";
+  marketLoadState="ready";Q.at=at;
   Q.sig=EG.settleSignal(res[0],res[res.length-1],Date.now());
   render(false);
   setVerdict("資料已更新","請執行月度檢查，重新產生本月結論與訂單。","");
@@ -1139,16 +1140,19 @@ function render(mutate){
      閘門仍用日曆天(STALE 是策略參數)。 */
   const open=asof?EG.openDaysBehind(s,Date.now()):null,fr=EG.freshness(s,Date.now());
   const stamp=$("heroAsof");
-  stamp.textContent=!asof?"資料日期 —":s.live?"美股盤中價 "+asof+" · 不是收盤價"
+  const odd=asof&&fr.kind==="none";
+  stamp.textContent=!asof?"資料日期 —":odd?"資料日期看不懂":s.live?"美股盤中價 · 不是收盤價"
     :fr.kind==="behind"?"資料只到 "+asof+" · 少 "+(Number.isFinite(open)?open:"很多")+" 個交易日"
-    :"美股收盤 "+asof+(fr.kind==="shut"?" · 已是最新（今天"+(fr.shut==="週末"?"週末":fr.shut)+"休市）":" · 已是最新");
-  stamp.className="stamp"+(asof&&(fr.kind==="behind"||s.live)?" wn":"");
+    :"美股收盤 "+asof+" · 已是最新"+(fr.kind==="shut"?"（美股"+fr.shut+"休市）":"");
+  stamp.className="stamp"+(asof&&(odd||fr.kind==="behind"||s.live)?" wn":"");
   const late=[];
-  if(asof&&fr.kind==="behind")late.push("缺"+fr.lacks.join("和")+"：應該要有 "+fr.want+" 的收盤，現在只到 "+asof+"。"
+  if(odd)late.push("資料來源給的日期看不懂，所以先不給建議。下一步：過幾分鐘再按「執行月度檢查」。");
+  else if(asof&&s.live)late.push("美股還沒收盤，又抓不到上一個收盤價，所以先不給建議。下一步：過幾分鐘再按「執行月度檢查」。");
+  else if(asof&&fr.kind==="behind")late.push("缺"+fr.lacks.join("和")+"：應該要有 "+fr.want+" 的收盤，現在只到 "+asof+"。"
     +(days>P.STALE?"已超過 "+P.STALE+" 天，本月建議暫停。":"還在 "+P.STALE+" 天的容許範圍內，建議照給，但風險燈號是用較舊的收盤算的。")
     +"下一步：過幾分鐘再按「執行月度檢查」；明天還是這樣，就是資料來源停了，先不要照建議下單。");
-  if(asof&&fr.kind!=="behind"&&days>P.STALE)late.push("中間遇到休市，最新收盤已經是 "+days+" 天前，所以先不給建議。等下一次美股收盤（台北時間清晨）後再檢查。");
-  if(asof&&!fr.known)late.push("程式裡沒有這一年的美股休市日，落後天數可能多算。");
+  else if(asof&&days>P.STALE)late.push("中間遇到休市，最新收盤已經是 "+days+" 天前，所以先不給建議。等下一次美股收盤（台北時間清晨）後再檢查。");
+  if(asof&&!odd&&!fr.known)late.push("程式裡沒有這一年的美股休市日，落後天數可能多算。");
   $("heroWhy").textContent=late.join("");$("heroWhy").hidden=!late.length;
   stamp.title=Number.isFinite(days)
     ?"日曆天 "+days+" 天(過期閘門門檻 "+P.STALE+" 天，數的是日曆天)"
@@ -2524,20 +2528,20 @@ document.addEventListener("change",function(e){
   }
   btForm();
 })();
-const dayKey=function(){return todayTPE()+EG.usClose(Date.now()).d};
+/* 台北哪一天+應該有哪一天的美股收盤。Q.at 是手上這份資料開始抓的時間:兩邊的 dayKey 不同就是舊的 */
+const dayKey=function(t){t=t||Date.now();return todayTPE(t)+EG.usClose(t).d};
 async function start(){
-  start.day=todayTPE();start.key=dayKey();
+  start.tried=dayKey();
   /* 有持股或現金就直接月檢,由它一次抓齊,不先單獨抓訊號 */
-  if(LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0){await runCheck();
-    /* 沒抓到就不算「這一天看過了」:下次切回來再試 */
-    if(marketLoadState!=="ready")start.key="";return}
+  if(LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0){await runCheck();return}
+  const at=Date.now();start.busy=true;
   try{
     const got=await Promise.all([j("/signal"),
       j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),fetchHb(),
       j("/quotes?symbols="+encodeURIComponent("^GSPC,^VIX")).then(null,function(){return null})]);
     /* 等待期間使用者已經按了月檢:以那一次為準,不拿這份蓋掉 */
     if(marketLoadState!=="idle")return;
-    Q.sig=EG.settleSignal(got[0],got[3],Date.now());Q.fx=got[1];Q.hb=got[2];
+    Q.sig=EG.settleSignal(got[0],got[3],Date.now());Q.fx=got[1];Q.hb=got[2];Q.at=at;
     const sigErr=sigBad(Q.sig);
     /* 燈號由 render 依 sigBad 自行 fail closed,這裡只補上具體原因 */
     if(sigErr){render(false);setVerdict("市場訊號無效",sigErr,"bad");return}
@@ -2546,39 +2550,38 @@ async function start(){
   }catch(e){
     if(marketLoadState!=="idle")return;
     const p=$("lampPill");p.className="pill risk";p.textContent="無法連線";
-    marketLoadState="error";Q.sig=null;start.key="";renderHealth();
+    marketLoadState="error";Q.sig=null;renderHealth();
     setVerdict("連不上資料來源","持倉資料沒有受影響。請確認網路後按「執行月度檢查」。（"+String(e)+"）","bad");
-  }
+  }finally{start.busy=false}
 }
 start();
 /* 手機常把頁面留在背景好幾天,電腦常把頁面整天開著。台北換日或美股剛收盤之後,
    等於重新開啟:不沿用舊報價與舊訂單。切回來時查一次,開著時每分鐘查一次。 */
-/* 剛手動更新過:切回分頁時不要再撤下這份新結果 */
-$("btnCheck").addEventListener("click",function(){
-  const d=todayTPE(),k=dayKey();
-  if(fetchAll.now)fetchAll.now.then(function(){start.day=d;start.key=k},function(){});
-});
+/* 自己按的一定拿新的,不沿用中間節點 5 分鐘內那份。要排在月檢開始抓之前,所以用 capture */
+$("btnCheck").addEventListener("click",function(){fresh.n=Date.now()},true);
 /* 每分鐘查一次之間的空檔:按下套用的那一刻再確認一次,不把舊收盤價算的訂單寫進持倉 */
 $("sugBox").addEventListener("click",function(e){
-  if(e.target.id!=="btnApply"||(start.day===todayTPE()&&start.key===dayKey()))return;
+  if(e.target.id!=="btnApply"||(Q.at&&dayKey(Q.at)===dayKey()))return;
   e.stopImmediatePropagation();toast("這份訂單是用舊收盤價算的，正在重新檢查");$("btnCheck").click();
 },true);
 setInterval(function(){
-  if(document.hidden||fetchAll.now||!start.key||(start.day===todayTPE()&&start.key===dayKey()))return;
-  /* 舊訂單先撤下。正在打字或正在確認貼上的庫存時不重抓,免得蓋掉輸入到一半的內容 */
-  if($("sugBox").innerHTML||$("verdict").textContent==="本月無動作"){$("sugBox").innerHTML="";setVerdict("有新的收盤資料","剛才的結論已撤下。請重新執行月度檢查。","")}
-  const f=document.activeElement;
-  if((f&&/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))||$("pasteOut").innerHTML)return;
-  Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan();
-  start();
-  if(go.robot&&$("view-robot").classList.contains("active"))go.robot();
+  if(!document.hidden&&recheck()&&go.robot&&$("view-robot").classList.contains("active"))go.robot();
 },60000);
 document.addEventListener("visibilitychange",function(){
   if(document.hidden)return;
-  syncTabs();
-  /* 還在抓就等它抓完;它若是換日前發出的,下一分鐘的檢查會再抓一次 */
-  if(fetchAll.now||(start.day===todayTPE()&&start.key===dayKey()))return;
-  Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan();
-  start();
+  syncTabs();recheck(true);
 });
+/* 手上的資料舊了就撤單重抓。retry:切回來時,上次沒抓到的也再試;每分鐘那次則等有新收盤才再試。
+   還在抓就等它抓完;它若是換日前發出的,下一分鐘會再抓一次 */
+function recheck(retry){
+  if(fetchAll.now||start.busy)return false;
+  if(Q.at?dayKey(Q.at)===dayKey():!retry&&start.tried===dayKey())return false;
+  /* 舊訂單先撤下。正在打字或正在確認貼上的庫存時不重抓,免得蓋掉輸入到一半的內容 */
+  $("addOut").innerHTML="";
+  if($("sugBox").innerHTML||$("verdict").textContent==="本月無動作"){$("sugBox").innerHTML="";setVerdict("有新的收盤資料","剛才的結論已撤下。請重新執行月度檢查。","")}
+  const f=document.activeElement;
+  if((f&&/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))||$("pasteOut").innerHTML)return false;
+  Q={px:{},fx:null,sig:null,hb:null};marketLoadState="idle";dropPlan();
+  start();return true;
+}
 </script></body></html>

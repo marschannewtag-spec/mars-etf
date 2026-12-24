@@ -133,6 +133,14 @@ function evaluate(prev, obs, today) {
     return { alerts, closes, state: prev };
   }
 
+  /* 只拿得到盤中價:風險期、過期與矛盾都判斷不了。心跳的市場數字沿用上一次,首次執行不建立基準 */
+  if (sig.live) {
+    if (prev && prev.asof && E.staleDays({ asof: { spx: prev.asof } }, today) > E.PARAMS.STALE) {
+      push("stale", STATUS.stale, `連續多天只拿得到盤中價,最後一個收盤價是 ${prev.asof}。\n\n配置台會中止月檢。`);
+    }
+    return { alerts, closes, state: prev ? { ...prev, checkedAt: obs.at } : null, live: true };
+  }
+
   /* 扳機含遲滯:心跳裡的 tripwireArmed 是「維持中的狀態」,不是 Worker 當天的原始 armed。
      資料不足以判斷(null)時保留前次狀態,不可當成解除。 */
   const wasArmed = !!(prev && prev.tripwireArmed);
@@ -176,9 +184,6 @@ function evaluate(prev, obs, today) {
     /* 哪一邊對還不知道:不宣布風險期開始或結束,也不關掉原本那則,心跳沿用上一次的 */
     if (prev) state.riskFlag = prev.riskFlag;
   }
-
-  /* 盤中價不能宣布風險期開始或結束,沿用上一次的,等收盤 */
-  if (sig.live && prev) state.riskFlag = prev.riskFlag;
 
   /* 5. 風險旗標翻轉——最需要立刻知道的一件事
      兩個方向都開新 Issue:翻轉本身是要動手的事,通知不能只靠舊 Issue 的留言。
@@ -269,10 +274,11 @@ function contractAlert(log) {
  * 只有真的檢查過的才算:抓不到資料時,其餘項目一概不知道,不可當成恢復。
  *
  * @param contractOk 契約檢查這次有跑而且通過
+ * @param live 只拿到盤中價:過期與矛盾沒有真的檢查過
  */
-function recovered(alerts, contractOk) {
+function recovered(alerts, contractOk, live) {
   const bad = alerts.map(a => a.level);
-  const known = bad.includes("down") ? [] : bad.includes("contract") ? ["down"]
+  const known = bad.includes("down") ? [] : bad.includes("contract") ? ["down"] : live ? ["down", "contract"]
     : ["down", "contract", "stale", "mismatch", "fx"];
   return known.concat(contractOk ? ["contract-test"] : []).filter(k => !bad.includes(k)).map(k => STATUS[k])
     .concat(WORKFLOW_TITLES)
@@ -357,7 +363,7 @@ async function main() {
   catch (e) { if (e.code !== "ENOENT") throw new Error("心跳檔無法讀取,拒絕以『首次執行』繼續:" + e.message); }
 
   const obs = await observe();
-  const { alerts, closes, state } = evaluate(prev, obs, taipeiToday());
+  const { alerts, closes, state, live } = evaluate(prev, obs, taipeiToday());
 
   /* 契約測試由 workflow 以非致命方式先跑,結果經環境變數帶進來 */
   /* 連不上時契約檢查必然也失敗,同一件事只說一次 */
@@ -391,7 +397,7 @@ async function main() {
 
   /* 演練不改變任何 Issue 的狀態 */
   if (DRILL) closes.length = 0;
-  else closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0"));
+  else closes.push(...recovered(alerts, process.env.CONTRACT_FAILED === "0", live));
 
   const result = {
     at: obs.at,

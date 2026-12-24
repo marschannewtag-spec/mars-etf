@@ -248,6 +248,36 @@ describe("回測:審查找到的漏洞", () => {
   it("沒勾選 00631L 時,拿來比的 00631L 也要檢查跳動", () => {
     const x = copy(RAW), i = x.px["00631L"].findIndex(r => r[0] >= "2025-03-03"); x.px["00631L"] = x.px["00631L"].map((r, q) => q < i ? [r[0], r[1] * 22] : r);
     const r = B.run(opt({ pool: opt().pool.filter(p => p.id !== "00631L"), on: "2025-03-10" }), x); T.true(r.block && /00631L/.test(r.block.join()), JSON.stringify(r.block)); });
+  it("S&P 500 或 VIX 缺一段:均線會悄悄抓錯月份,不給結果;缺一兩天要說", () => {
+    const go = (k, a, z, on) => B.run(opt({ on }), drop(k, a, z));
+    let r = go("spx", "2025-05-01", "2025-05-31", "2025-07-01"); T.true(r.block && /S&P 500/.test(r.block.join()), "只影響均線的缺口"); r = go("vix", "2025-08-01", "2025-08-20", "2025-07-01"); T.true(r.block && /VIX/.test(r.block.join()));
+    const all = drop("spx", "2025-05-01", "2025-05-31"), out = h => h.filter(q => q[0] < "2025-05-01" || q[0] > "2025-05-31"); all.vix = out(all.vix); for (const k in all.px) if (!/^0/.test(k)) all.px[k] = out(all.px[k]);
+    r = B.run(opt({ on: "2025-10-01", pool: opt().pool.filter(p => /^0/.test(p.id) && p.id !== "00653L") }), all); T.true(r.block && /S&P 500/.test(r.block.join()), "全部美股一起缺也要看得出來");
+    r = go("spx", "2025-08-13", "2025-08-13", "2025-07-01"); T.false(r.block, String(r.block)); T.true(r.warn.some(w => /S&P 500.*2025-08-13/.test(w)), r.warn.join());
+  });
+  it("開始日運氣:判斷不了防守的日子太多,那個開始日不算", () => {
+    const x = drop("vix", "2025-06-02", "2025-06-25"), r = B.run(opt({ on: "2025-07-01" }), x); T.false(r.block, String(r.block)); T.true(!r.luck || r.luck.list.every(z => z.on > "2025-06-19"), JSON.stringify(r.luck && r.luck.list.map(z => z.on)));
+  });
+  it("平均買進:決定那天匯率缺、隔天恢復,也不可用決定前的美股收盤成交", () => {
+    const x = drop("fx", "2025-08-27", "2025-09-01"), i = CAL.indexOf("2025-09-01"), h = x.px["00647L"], from = CAL[i - opt().cfg.longDays]; x.px["00647L"] = h.filter(r => r[0] >= from);
+    const r = B.run(opt({ on: "2024-12-02" }), x); T.false(r.block, String(r.block)); const b = r.basket.late.find(z => z.id === "00647L"); T.eq(b && b.d, "2025-09-03");
+  });
+  it("某一檔台股的歷史比 00631L 長:最早開始日不變", () => {
+    const x = copy(RAW); x.px["00670L"] = [["2023-10-02", x.px["00670L"][0][1]]].concat(x.px["00670L"]); const l = B.earliest(opt(), B.load(opt(), x));
+    T.eq(l.later, BASE.lim.later); T.eq(l.first, BASE.lim.first); T.eq(l.data, BASE.lim.data);
+  });
+  it("缺幾天時選股會往前多看幾天,那裡的跳動也要擋", () => {
+    const c = CAL.indexOf("2025-10-01"), x = copy(RAW), D = CAL[c - 128], miss = [CAL[c - 50], CAL[c - 40], CAL[c - 30]]; x.px["00670L"] = x.px["00670L"].filter(r => !miss.includes(r[0])).map(r => r[0] < D ? [r[0], r[1] * 4] : r);
+    const r = B.run(opt({ on: "2025-10-01" }), x); T.true(r.block && /00670L/.test(r.block.join()), JSON.stringify(r.block));
+  });
+  it("停牌有沒有成交:逐段判斷;美股看成交價來自哪一天", () => {
+    const e = BASE.eps.find(e => !/^0/.test(e.id) && e.to && e.j - e.i > 14), h = RAW.px[e.id], sell = e.trades[e.trades.length - 1], src = B.load(opt(), RAW).mkt.px[e.id].find(r => r[0] === sell.d)[3], z = h.findIndex(r => r[0] === src);
+    const flat = (g, q) => { const p = g[q][1], k = p / g[q + 3][1]; return g.map((r, i) => i < q ? r : i <= q + 3 ? [r[0], p] : [r[0], r[1] * k]); };
+    const x = copy(RAW); x.px[e.id] = flat(h, z - 3); const r = B.run(opt(), x); T.false(r.block, String(r.block)); T.true(r.warn.some(w => w.startsWith(e.id + " 在 " + h[z - 3][0]) && /這段期間有成交/.test(w)), r.warn.filter(w => w.startsWith(e.id)).join());
+  });
+  it("歷史太短又沒選日期:說歷史太短;加倍成本看不出差別就不寫「只剩」", () => {
+    T.true(/歷史資料太短/.test(B.run(opt({ on: "" }), cut(RAW, CAL[100])).block.join())); T.false(/只剩/.test(B.say(Object.assign({}, BASE, { dear: BASE.bot.end - 100 })).limits.join()));
+  });
   it("開始日運氣:用到壞資料的開始日要剔除,不影響主結果", () => {
     const on = "2025-10-01", c = CAL.indexOf(on), x = copy(RAW), d = CAL[c - 127 - 8], i = x.px["00647L"].findIndex(r => r[0] === d);
     x.px["00647L"] = x.px["00647L"].map((r, q) => q < i ? [r[0], r[1] * 4] : r); const r = B.run(opt({ on }), x); T.false(r.block, String(r.block));

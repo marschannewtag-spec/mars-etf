@@ -2407,7 +2407,7 @@ document.addEventListener("change",function(e){
       +(r.basket.late.length?"，"+r.basket.late.map(function(x){return esc(x.id)+"（"+x.d+"）"}).join("、")+" 等到機器人也能買的那個月，才由其他標的等比例挪錢買進":"")
       +(r.basket.wait.length?"；"+esc(r.basket.wait.join("、"))+" 資料一直不夠長，兩邊都沒買":"")+(r.basket.none.length?"；"+esc(r.basket.none.join("、"))+" 分到的錢不夠買一股":"")+"。"+(big.length?"清單裡有 3 倍或單一個股的槓桿 ETF（"+big.map(esc).join("、")+"），漲跌都會被放大。":"")+"</div></div>"
       +(L?"<div class='card'><h2>換一個開始日會差多少</h2><div class='strip' style='--n:4;margin-top:16px'>"
-        +cell("最差",pct(L.worst.r),L.worst.on+" 開始")+cell("中間",pct(L.mid.r),L.mid.on+" 開始")+cell("最好",pct(L.best.r),L.best.on+" 開始")+cell("贏過 00631L",L.win+" / "+L.n+" 個","差不多 "+L.tie+"，輸 "+L.lose)+"</div>"
+        +cell(L.annual?"最差（年化）":"最差",pct(L.worst.r),L.worst.on+" 開始")+cell(L.annual?"中間（年化）":"中間",pct(L.mid.r),L.mid.on+" 開始")+cell(L.annual?"最好（年化）":"最好",pct(L.best.r),L.best.on+" 開始")+cell("贏過 00631L",L.win+" / "+L.n+" 個","差不多 "+L.tie+"，輸 "+L.lose)+"</div>"
         +"<div class='note'>"+L.from+" 到 "+L.to+" 之間每隔一個交易日取一個開始日，共 "+L.n+" 個，"+(L.annual?"都算到 "+r.to+"，換成年化報酬比較":"各看 "+L.days+" 個交易日的報酬，因為不到一年不能換算年化")+"。這些期間大部分重疊，所以只能看出運氣的影響，不能當成 "+L.n+" 次獨立的證明。和「平均買進放著」比：贏 "+L.winAll+"、差不多 "+L.tieAll+"、輸 "+L.loseAll+"。差不到 2% 算差不多。</div></div>"
         :"<div class='card'><h2>換一個開始日會差多少</h2><div class='note'>不知道。可以拿來比的開始日不到 3 個，無法檢驗。</div></div>")
       +"<div class='card'><h2>成長曲線</h2><div class='rb-read bt-read' id='btRead'></div><p class='bt-now' id='btNow'></p>"
@@ -2419,7 +2419,7 @@ document.addEventListener("change",function(e){
       +"<div class='rb-key'><span>比重 低<span class='bt-ramp' aria-hidden='true'><i style='opacity:.25'></i><i style='opacity:.5'></i><i style='opacity:.75'></i><i></i></span>高 <span id='btTop'></span></span><span>▲ 進場</span><span><span class='neg'>▼</span> 出場</span><span><i></i>防守期間</span></div><div class='bt-ep' id='btEp'></div></div>"
       +"<div class='card'><div class='rb-th'><h2>交易明細（"+r.trades+" 筆）</h2><div class='rb-filter'><select id='btWho' aria-label='篩選標的'><option value=''>全部標的</option>"+r.eps.map(function(e){return e.id}).filter(function(x,i,a){return a.indexOf(x)===i}).sort().map(function(i){return "<option>"+esc(i)+"</option>"}).join("")+"</select></div></div><div id='btTrades'></div><button class='sec rb-more' id='btAll'></button></div>"
       +"<div class='card'><h2>這個結果沒算到什麼</h2><ul class='bt-left'>"+BT.LEFT.map(function(x){return "<li><b>"+x[0]+"</b><em>"+x[1]+"</em><span>"+esc(x[2])+"</span></li>"}).join("")+"</ul>"
-      +"<div class='note'>「偏高」是指真實結果大概會比畫面差。"+(r.dear==null?"":"滑價是實際成交比收盤價差一點的部分。手續費和滑價如果是現在設定的兩倍，最後會剩 "+w(r.dear)+"，不是 "+w(r.bot.end)+"。")
+      +"<div class='note'>「偏高」是指真實結果大概會比畫面差。"+(r.dear==null||w(r.dear)===w(r.bot.end)?"":"滑價是實際成交比收盤價差一點的部分。手續費和滑價如果是現在設定的兩倍，最後會剩 "+w(r.dear)+"，不是 "+w(r.bot.end)+"。")
       +"美股都換算成台幣。分割過的標的，舊價格已等比例重算，所以股數和成交價跟當年看盤畫面不同，報酬率不受影響。使用 "+r.data.from+" 到 "+r.data.last+" 的收盤價，最新一天不計入。同樣的資料與設定重算會得到同樣的結果，這次的資料編號是 "+r.print+"。</div></div>";
     G=null;T.time=null;btDraw();btTrades();
     new ResizeObserver(function(){if(T.r===r)btDraw()}).observe($("btChart"));
@@ -2474,17 +2474,17 @@ document.addEventListener("change",function(e){
     const cell=function(c,n,y,dd,ds){return "<div><span><i class='bt-line"+(ds?" dash":"")+"' style='border-color:var("+c+")'></i>"+n+"</span>"+(y==null?"缺價":BT.wan(y))+"<span>"+(y==null?"":pct(y/r.capital-1)+"，離高點 "+p1(dd))+"</span></div>"};
     $("btRead").innerHTML="<div><span>日期</span>"+d+"<span>"+what+"</span></div>"+cell("--positive",N3[0],v[2],r.bot.dd[i])+cell("--muted",N3[1],v[0],r.bench.dd[i])+cell("--text",N3[2],v[1],r.basket.dd[i],1);
     const own=r.eps.filter(function(e){return i>=e.i&&(e.j==null||i<e.j)}).map(function(e){return [e.id,e.w[i-e.i]]}).sort(function(a,b){return b[1]-a[1]});
-    const day=r.state.days[i],cash=day.e==null?null:day.c/day.e,mark=r.marks.filter(function(m){return m.d===d})[0];
+    const day=r.state.days[i],cash=day.e==null?null:day.c/day.e,mark=r.marks.filter(function(m){return m.d<=d&&(m.e||m.d)>=d})[0];
     const hold=own.length?own.map(function(x){return esc(x[0])+" "+(x[1]==null?"缺價":p1(x[1]))}).join("、")+(cash==null?"":"、現金 "+p1(cash)):"全部現金";
     const act=(G.by[i]||[]).map(function(t){return (t.side==="buy"?"買 ":"賣 ")+esc(t.id)+" "+fmt(t.q)+" 股"}).join("、")||"沒有交易";
-    $("btNow").innerHTML="<b>持股</b> "+hold+"<br><b>當天</b> "+act+(mark?"<br><b>注意</b> "+esc(mark.t):"");
+    $("btNow").innerHTML="<b>持股</b> "+hold+"<br><b>當天</b> "+act+(mark?"<br><b>注意</b> "+(mark.id?esc(mark.id)+" ":"")+esc(mark.t):"");
     const el=$("btChart");el.setAttribute("aria-valuenow",i);
     el.setAttribute("aria-valuetext",d+" "+what+"，機器人 "+(v[2]==null?"缺價":fmt(v[2]))+"，00631L 放著 "+(v[0]==null?"缺價":fmt(v[0]))+"，平均買進放著 "+(v[1]==null?"缺價":fmt(v[1]))+"。"+$("btNow").textContent);
   }
   /* 進出場時間軸:一檔一列,依第一次買進排序 */
   function btTime(){
     const r=T.r,el=$("btTime"),W=el.clientWidth;if(!W)return;
-    if(!r.eps.length){el.innerHTML="<div class='note'>這段期間沒有買進任何標的。</div>";["role","tabindex","aria-label","aria-describedby","aria-valuemin","aria-valuemax","aria-valuenow"].forEach(function(a){el.removeAttribute(a)});$("btEp").hidden=true;return}
+    if(!r.eps.length){el.innerHTML="<div class='note'>這段期間沒有買進任何標的。</div>";["role","tabindex","aria-label","aria-describedby","aria-valuemin","aria-valuemax","aria-valuenow"].forEach(function(a){el.removeAttribute(a)});$("btEp").hidden=true;$("btHow").hidden=true;el.nextElementSibling.hidden=true;return}
     const ids=r.eps.map(function(e){return e.id}).filter(function(x,i,a){return a.indexOf(x)===i}),lab=64,w=W-lab-8,n=r.days.length-1,rh=W<600?40:30,H=ids.length*rh+24,X=function(i){return lab+i/n*w};
     const top=Math.max.apply(null,r.eps.map(function(e){return Math.max.apply(null,e.w.map(function(x){return x||0}))}));
     $("btTop").textContent="（最高 "+p1(top)+"）";

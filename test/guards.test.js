@@ -245,7 +245,8 @@ describe("防線 · 匯入驗證", () => {
 
 const FS = require("fs");
 const PATH = require("path");
-const readHtml = () => FS.readFileSync(PATH.join(__dirname, "..", "index.html"), "utf8");
+/* Windows 的工作目錄是 CRLF,每行多一個字元,「前 400 字」會比 CI 短。統一成 LF 再檢查 */
+const readHtml = () => FS.readFileSync(PATH.join(__dirname, "..", "index.html"), "utf8").replace(/\r\n/g, "\n");
 
 describe("防線 · 月檢閘門", () => {
   /* 「任一觸發即中止,且不更新峰值與分層狀態」是規格的一部分。

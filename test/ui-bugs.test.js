@@ -49,7 +49,7 @@ describe("抓價 · 備援與共用請求", () => {
   });
   it("兩個入口同時更新只抓一次,拿到同一份資料", async a => {
     let n = 0;
-    const c = page({ Q: {}, marketLoadState: "idle", LIVE: () => [{ id: "T" }], fetchHb: async () => null, fetchPx: async () => { n++; await wait(); return 5; },
+    const c = page({ fresh: {}, Q: {}, marketLoadState: "idle", LIVE: () => [{ id: "T" }], fetchHb: async () => null, fetchPx: async () => { n++; await wait(); return 5; },
       j: async p => p === "/signal" ? { ok: 1 } : { last: ["x", 33] }, render() {}, renderHealth() {}, setVerdict() {} });
     vm.runInContext(cut("async function fetchAll(){", "/* 以下皆為共用引擎"), c);
     await Promise.all([c.fetchAll(), c.fetchAll()]);
@@ -62,7 +62,7 @@ describe("抓價 · 備援與共用請求", () => {
 describe("截圖辨識 · 缺價時不重複抓", () => {
   it("一張圖最多抓一次報價,即使仍有標的缺價", async a => {
     let n = 0;
-    const c = page({ LIVE: () => [{ id: "A" }], Q: { px: { A: null }, fx: null }, INST: [{ id: "A" }], S: { units: {} }, PARSED: null, PZERO: null,
+    const c = page({ oldData: () => false, LIVE: () => [{ id: "A" }], Q: { px: { A: null }, fx: null }, INST: [{ id: "A" }], S: { units: {} }, PARSED: null, PZERO: null,
       fetchAll: async () => { n++; }, engCtx: () => ({}), document: { querySelectorAll: () => [] },
       loadTesseract: async () => ({ createWorker: async () => ({ setParameters: async () => {}, recognize: async () => ({ data: { text: "A 100" } }), terminate: async () => {} }) }),
       prepVariants: async () => [1, 2], ocrScore: () => ({ sure: 0, cost: 0, n: 1 }), TESS_CFG: {}, applyParsed() {} });
@@ -433,7 +433,7 @@ describe("把關 · 使用者角度", () => {
     a.match(cut('$("btnAuto").onclick=async function(){', '$("btnAdd").onclick'), /連不上資料來源/);
   });
   it("認得代碼但讀不出股數:不說成找不到代碼", async a => {
-    const inst = [{ id: "A0", tgt: 0.5, src: "tw" }], c = page({ handleImage: {}, LIVE: () => inst, INST: inst, PARSED: null, PZERO: null, Q: { px: { A0: 50 }, fx: 32 }, EG: Object.assign({}, EG, { parseBrokerPaste: () => ({ rows: [{ id: "A0", units: null }], unknown: [] }) }) });
+    const inst = [{ id: "A0", tgt: 0.5, src: "tw" }], c = page({ oldData: () => false, handleImage: {}, LIVE: () => inst, INST: inst, PARSED: null, PZERO: null, Q: { px: { A0: 50 }, fx: 32 }, EG: Object.assign({}, EG, { parseBrokerPaste: () => ({ rows: [{ id: "A0", units: null }], unknown: [] }) }) });
     vm.runInContext(cut("async function parsePaste(){", "/* ── 截圖 → 文字"), c);
     c.$("pasteBox").value = "A0 2,000"; await c.parsePaste();
     a.match(c.$("pasteOut").innerHTML, /讀不出股數/);

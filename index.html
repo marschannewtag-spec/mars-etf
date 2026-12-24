@@ -473,6 +473,9 @@ body.private #view-robot .rb-private{display:none}
 .bt-line.dash{border-top-style:dashed}
 .rb-key i.bt-line{height:0;background:none;border-width:2px 0 0}
 .rb-key i.bt-line.dash{border-top-style:dashed}
+.rb-key i.bt-line.dot{border-top:1px dotted}
+.bt-f{border:0;min-width:0}
+.bt-x{overflow-x:auto}
 .bt-ramp{display:inline-block;width:64px;height:10px;margin:0 6px;background:linear-gradient(90deg,transparent,transparent);vertical-align:middle}
 .bt-ramp i{display:inline-block;width:16px;height:10px;margin:0;border:0;vertical-align:top;background:var(--positive)}
 .rb-chart text.id{fill:var(--text)}
@@ -1009,7 +1012,7 @@ async function fetchAll(){
   return fetchAll.now;
 }
 async function fetchOnce(){
-  const at=Date.now();
+  const at=fresh.n=Date.now();
   /* 所有抓價入口共用失效處理,不能只在月檢撤下舊建議。 */
   $("sugBox").replaceChildren();$("addOut").replaceChildren();
   Q={px:{},fx:null,sig:null,hb:null};
@@ -1041,7 +1044,8 @@ async function fetchOnce(){
   Q.px=px;
   /* 到這裡資料都抓到了,之後出錯就是計算問題,不是連線問題 */
   marketLoadState="ready";Q.at=at;
-  Q.sig=EG.settleSignal(res[0],res[res.length-1],Date.now());
+  /* 用請求發出的時刻:抓的途中剛好收盤,拿到的仍是還沒定案的價格 */
+  Q.sig=EG.settleSignal(res[0],res[res.length-1],at);
   render(false);
   setVerdict("資料已更新","請執行月度檢查，重新產生本月結論與訂單。","");
 }
@@ -1133,7 +1137,7 @@ function render(mutate){
   }
   /* 原本只印日期,幾天前的要自己換算。月檢是拿真錢做決定,
      資料的新鮮度應該直接寫在臉上,不是埋在灰字裡讓人自己算。 */
-  const asof=(s.asof&&s.asof.spx)?EG.oldestAsof(s):null;
+  const asof=(s.asof&&s.asof.spx)?EG.oldestAsof(s)||"?":null;
   const days=asof?EG.staleDays(s,todayTPE()):null;
   /* 顯示講美股交易日:週五收盤的資料在週二看是 4 個日曆天,但只差一個交易日。
      比的是「現在應該已經有的最新收盤」,台北清晨還沒收盤、美股休市都不算落後。
@@ -1149,7 +1153,7 @@ function render(mutate){
   if(odd)late.push("資料來源給的日期看不懂，所以先不給建議。下一步：過幾分鐘再按「執行月度檢查」。");
   else if(asof&&s.live)late.push("美股還沒收盤，又抓不到上一個收盤價，所以先不給建議。下一步：過幾分鐘再按「執行月度檢查」。");
   else if(asof&&fr.kind==="behind")late.push("缺"+fr.lacks.join("和")+"：應該要有 "+fr.want+" 的收盤，現在只到 "+asof+"。"
-    +(days>P.STALE?"已超過 "+P.STALE+" 天，本月建議暫停。":"還在 "+P.STALE+" 天的容許範圍內，建議照給，但風險燈號是用較舊的收盤算的。")
+    +(days>P.STALE?"已超過 "+P.STALE+" 天，本月建議暫停。":sigErr||doubt?"這份訊號另外有問題，先不給建議。":"還在 "+P.STALE+" 天的容許範圍內，建議照給，但風險燈號是用較舊的收盤算的。")
     +"下一步：過幾分鐘再按「執行月度檢查」；明天還是這樣，就是資料來源停了，先不要照建議下單。");
   else if(asof&&days>P.STALE)late.push("中間遇到休市，最新收盤已經是 "+days+" 天前，所以先不給建議。等下一次美股收盤（台北時間清晨）後再檢查。");
   if(asof&&!odd&&!fr.known)late.push("程式裡沒有這一年的美股休市日，落後天數可能多算。");
@@ -1512,7 +1516,7 @@ $("btnAdd").onclick=async function(){
     /* 沒有報價時每一檔的缺口都算不出來,allocateCash 只能回「每一檔都已達到
        或超過目標權重」——把「抓不到價」講成「不用買」,而新裝置正是最常遇到
        的情況。沒有訊號時 st.risk 是 undefined,風險閘門等於不存在。 */
-    if(!Q.sig||!fin(Q.fx)||LIVE().some(function(i){return !fin(Q.px[i.id])})){
+    if(oldData()||!Q.sig||!fin(Q.fx)||LIVE().some(function(i){return !fin(Q.px[i.id])})){
       $("btnAdd").disabled=true;$("btnAdd").textContent="抓價中…";
       let lost=false;
       try{await fetchAll()}catch(e){lost=true}
@@ -1577,7 +1581,7 @@ async function parsePaste(){
   /* 截圖那條路已經抓過一次,仍缺價就是真的抓不到,不再抓一輪。
      解析的安全機制是「股數 × 現價 ≈ 市值」。沒有報價就核對不了,每一列都會變成
      「需確認」——而新裝置還原資料正是最需要它的時候,所以先把價抓回來。 */
-  if(!handleImage.busy&&LIVE().some(function(i){return !fin(Q.px[i.id])})){
+  if(!handleImage.busy&&(oldData()||LIVE().some(function(i){return !fin(Q.px[i.id])}))){
     $("btnParse").disabled=true;$("btnParse").textContent="抓價中…";
     try{await fetchAll()}catch(e){toast("抓不到報價，解析結果需要逐欄人工核對")}
     $("btnParse").disabled=false;$("btnParse").textContent="解析";
@@ -1740,7 +1744,7 @@ async function handleImage(file){
   try{
     /* 評分靠「股數 × 現價 ≈ 市值」,沒有報價就分不出哪一份比較準,
        兩份都會是 0 分。所以先把價抓回來再辨識。 */
-    if(LIVE().some(function(i){return !fin(Q.px[i.id])})){
+    if((oldData()||LIVE().some(function(i){return !fin(Q.px[i.id])}))){
       try{await fetchAll()}catch(e){ }
     }
     const T=await loadTesseract();
@@ -2235,6 +2239,7 @@ document.addEventListener("change",function(e){
   }
   function draw(){
     const st=load();$("rbUpdate").hidden=!st;
+    if($("btBox").sync)$("btBox").sync();
     const want=st?"main"+st.startOn+st.rounds.length:"start";
     if(want!==shape){shape=want;if(st)build(st);else drawStart()}
     if(!st){$("rbStamp").textContent="";return}
@@ -2268,7 +2273,7 @@ document.addEventListener("change",function(e){
       return "<div><span>"+r.from+" – "+r.to+"</span><span class='r'>"+pct(r.ret)+"</span><small>"+modeName(r.mode)+" · 初始 "+fmt(r.capital)+"</small><small class='r'>最大跌幅 "+p1(r.mdd)+"</small></div>"}).join("");
   }
   try{draw()}catch(e){box.innerHTML="<button class='sec' data-restore>從備份還原</button>";say("機器人頁發生錯誤："+String(e.message||e)+"。其他頁不受影響。","block")}
-  $("btJump").onclick=function(){$("btBox").scrollIntoView({block:"start"})};
+  $("btJump").onclick=function(){$("btBox").scrollIntoView({block:"start"});const f=$("btOn");if(f)f.focus({preventScroll:true})};
   /* ═══ 回測 ═══════════════════════════════════════════════════════
      計算全部在 engine/backtest.js(它直接用同一個機器人)。這裡只抓價、畫圖。
      不讀真實持倉、不寫任何存檔:結果只在記憶體,離開頁面就沒了。 */
@@ -2290,16 +2295,25 @@ document.addEventListener("change",function(e){
     const b=btBase();
     bt.innerHTML="<div class='bt-head'><h2>回測</h2><span class='pill simtag'>歷史試算，不影響機器人與持倉</span></div>"
       +"<div class='card'><p class='verdictSub' style='margin:0 0 18px'>選一個過去的日子，看同一套機器人從那天開始會變成怎樣。選股、買賣、費用和防守規則都和上面的機器人相同。</p>"
-      +"<div class='bt-form'><div><label for='btOn'>開始日</label><input type='date' id='btOn'></div>"
+      +"<fieldset id='btF' class='bt-f'><div class='bt-form'><div><label for='btOn'>開始日</label><input type='date' id='btOn'></div>"
       +"<div><label for='btCap'>初始資金（台幣）</label><input id='btCap' type='number' inputmode='numeric' min='10000' step='1' value='"+b.capital+"'></div>"
       +"<div><label for='btMode'>模式</label><select id='btMode'><option value='balanced'>均衡型</option><option value='strong'>強勢型</option></select></div>"
       +"<div><button id='btRun' class='wide'>開始回測</button></div></div>"
       +"<div class='bt-quick'><button class='sec' data-q='first'>最早可信</button><button class='sec' data-q='12'>1 年前</button><button class='sec' data-q='6'>6 個月前</button></div>"
       +"<div class='note' id='btHint'>第一次會抓全部標的的歷史價格，之後換日期不用再抓。</div>"
-      +"<details class='guide'><summary id='btPoolT'></summary><div class='bt-pool' id='btPool'></div><div class='note'>預設是機器人"+(b.on?"目前":"啟用時")+"的清單。其他設定（費用、滑價、檔數）也和機器人相同。</div></details></div>"
+      +"<details class='guide'><summary id='btPoolT'></summary><div class='bt-pool' id='btPool'></div><div class='note'>預設是機器人"+(b.on?"目前":"啟用時")+"的清單。其他設定（費用、滑價、檔數）也和機器人相同。</div></details></fieldset></div>"
       +"<div id='btMsg'></div><div id='btOut'></div>";
-    $("btMode").value=b.cfg.mode;btPool();btLim();
+    $("btMode").value=b.cfg.mode;T.base=btKey(b);btPool();btLim();
   }
+  const btKey=function(b){return JSON.stringify([b.pool.map(function(p){return p.id}),b.cfg])};
+  const btDrop=function(why){T.r=null;$("btOut").innerHTML="";btSay(why+"，剛才的結果已撤下。按「開始回測」重新計算。")};
+  /* 上面的機器人改了設定或清單:表單跟上,舊結果撤下 */
+  function btSync(){
+    const b=btBase(),k=btKey(b);if(k===T.base)return;
+    if(JSON.parse(T.base)[1].mode!==b.cfg.mode)$("btMode").value=b.cfg.mode;
+    T.base=k;btPool();btLim();if(T.r)btDrop("機器人的設定或清單改了");
+  }
+  bt.sync=btSync;
   function btPool(){
     const b=btBase(),n=b.pool.filter(function(p){return !T.off[p.id]}).length;
     $("btPoolT").textContent="標的清單（"+n+" / "+b.pool.length+" 檔）";
@@ -2315,6 +2329,7 @@ document.addEventListener("change",function(e){
     if(!T.raw||!o.pool.length)return;
     const m=BT.load(o,T.raw);if(m.lack.length)return;
     const L=T.lim=BT.earliest(o,m);if(!L.first)return;
+    T.cal=m.cal.map(function(r){return r[0]});
     $("btOn").min=L.first;$("btOn").max=L.latest;
     $("btHint").textContent="可以選 "+L.first+" 到 "+L.latest+"。價格資料從 "+L.data+" 開始，要先累積 12 個月的均線和 "+o.cfg.longDays+" 個交易日的漲幅，機器人才能照規則判斷，所以更早的日子不能選。資料會隨時間往後移，最早的日子也會跟著往後。";
   }
@@ -2327,34 +2342,36 @@ document.addEventListener("change",function(e){
     ask.tell=function(a,b){$("btRun").textContent="抓取價格 "+a+" / "+b};
     const raw=await market(ask);
     /* 來源說沒有這個代碼、或剛上市還沒有歷史:自動取消勾選並說明,不讓它卡住全部 */
-    T.raw=raw;T.key=k;T.note="";
+    T.raw=raw;T.note="";
     const none=o.pool.filter(function(p){return !T.off[p.id]&&raw.gone[p.id]}).map(function(p){return p.id});
     if(none.length){none.forEach(function(i){T.off[i]=1});T.note="資料來源找不到 "+none.join("、")+"，已從這次的清單取消。";$("btPool").dataset.k="";btPool()}
+    /* 有任何一條沒抓到就不當成抓過了,下次按會重抓 */
+    T.key=BT.load({capital:R.DEFAULT_CAPITAL,cfg:R.defaults(),pool:o.pool},raw).lack.length?"":k;
     return true;
   }
   async function btGo(q){
     if(T.busy)return;
-    T.busy=true;const b=$("btRun");b.disabled=true;btSay("");$("btOut").innerHTML="";T.r=null;
+    T.busy=true;T.short="";const b=$("btRun");$("btF").disabled=true;btSync();btSay("");$("btOut").innerHTML="";T.r=null;
     try{
       if(await btLoad()){
         btLim();
         if(q&&T.lim&&T.lim.first){
-          const want=q==="first"?T.lim.first:cut(todayTPE(),+q);
-          $("btOn").value=want<T.lim.first?T.lim.first:want>T.lim.latest?T.lim.latest:want;
+          /* 從「算到哪一天」往回推,取那天或之前最近的交易日,按「1 年前」才真的滿一年 */
+          const want=q==="first"?T.lim.first:cut(T.lim.last,+q),on=T.cal.filter(function(d){return d<=want}).pop()||"";
+          $("btOn").value=on<T.lim.first?T.lim.first:on>T.lim.latest?T.lim.latest:on;
+          if(want<T.lim.first)T.short="可信的歷史不到 "+(q==="12"?"1 年":q+" 個月")+"，改從最早可信的 "+T.lim.first+" 開始。";
         }
         b.textContent="計算中…";await new Promise(function(r){setTimeout(r,30)});
         if(!$("btOn").value&&!q)btSay("請先選開始日，或按下面的「1 年前」。");
         else{
           const r=BT.run(btOpt(),T.raw);
           if(r.block){
-            /* 沒抓到的下次重抓,不留著半份資料 */
-            if(/少了/.test(r.block[0]))T.raw=null;
             btSay("<b>這次不給結果</b>"+r.block.map(function(x){return "<br>"+esc(x)+(/[。）]$/.test(x)?"":"。")}).join(""));
           }else{T.r=r;T.ep=0;T.days=8;btShow()}
         }
       }
     }catch(e){btSay("回測沒有完成："+esc(String(e.message||e)))}
-    T.busy=false;b.disabled=false;b.textContent="開始回測";
+    T.busy=false;$("btF").disabled=false;$("btRun").textContent="開始回測";
   }
   bt.addEventListener("click",function(e){
     const q=e.target.closest("[data-q]");
@@ -2365,43 +2382,46 @@ document.addEventListener("change",function(e){
     if(e.target.id==="btWho"){T.days=8;btTrades();return}
     if(e.target.closest("#btPool")){if(e.target.checked)delete T.off[e.target.value];else T.off[e.target.value]=1;btPool();btLim()}
     /* 條件改了,舊結果就不是這組條件的:撤下,不讓人誤讀 */
-    if(T.r&&!T.busy){T.r=null;$("btOut").innerHTML="";btSay("條件改了，剛才的結果已撤下。按「開始回測」重新計算。")}
+    if(T.r&&!T.busy)btDrop("條件改了");
   });
+  bt.addEventListener("input",function(e){if(T.r&&!T.busy&&/^bt(On|Cap)$/.test(e.target.id))btDrop("條件改了")});
   const N3=["機器人","00631L 放著","平均買進放著"];
   function btShow(){
     const r=T.r,o=r.say,w=BT.wan,L=r.luck,names={};r.pool.forEach(function(p){names[p.id]=p.name});T.names=names;
     const cell=function(l,b,s){return "<div><label>"+l+"</label><b>"+b+"</b><small>"+s+"</small></div>"};
     const row=function(l,f){return "<tr><td>"+l+"</td>"+[r.bot,r.bench,r.basket].map(function(x){return "<td class='num'>"+f(x)+"</td>"}).join("")+"</tr>"};
-    const warn=(T.note?[T.note]:[]).concat(r.warn);
+    const big=r.pool.filter(function(p){return /3 ?倍|個股/.test(p.name)}).map(function(p){return p.id});
+    const warn=[T.short,T.note].filter(Boolean).concat(r.warn);
     $("btOut").innerHTML="<div class='verdictCard' id='btHead' tabindex='-1'><div class='vhead'><span class='pill simtag'>回測結果，不是真的操作</span><span class='stamp'>"+(r.cfg.mode==="strong"?"強勢型":"均衡型")+" · 算到 "+r.to+"</span></div>"
-      +"<div class='verdict"+(r.bot.end<r.bench.end*.98?" warn":"")+"'>"+esc(o.title)+"</div><div class='verdictSub'>"+r.from+" 到 "+r.to+"，中途最多曾跌 "+p1(-r.bot.mdd)+"。"+esc(o.vs)+"</div>"
+      +"<div class='verdict"+(o.lost?" warn":"")+"'>"+esc(o.title)+"</div><div class='verdictSub'>"+r.from+" 到 "+r.to+"，中途最多曾跌 "+p1(-r.bot.mdd)+"。"+esc(o.vs)+"</div>"
       +"<ul class='bt-lim' aria-label='看結果之前先知道'>"+o.limits.map(function(x){return "<li>"+esc(x)+"</li>"}).join("")+"</ul></div>"
       +(warn.length?"<div class='card'><h2>這段資料有問題的地方</h2>"+warn.map(function(x){return "<div class='sug block'>"+esc(x)+"</div>"}).join("")+"</div>":"")
       +"<div class='card'><div class='strip lead' style='--n:4'>"
       +cell("總報酬",pct(r.bot.ret),r.bot.year==null?"不到一年，不換算年化":"年化 "+pct(r.bot.year))
-      +cell("最大回撤",p1(r.bot.mdd),"從最高點跌下來的最大幅度")
-      +cell("交易",r.trades+" 次","總費用 "+fmt(r.fee)+" 元")
+      +cell("最大跌幅",p1(r.bot.mdd),"從最高點跌下來的幅度")
+      +cell("交易",r.trades+" 次","手續費與稅 "+fmt(r.fee)+" 元")
       +cell("防守時間",p1(r.defend),"佔全部交易日")+"</div>"
-      +"<table class='bt-t'><thead><tr><th>比較</th>"+N3.map(function(x){return "<th class='num'>"+x+"</th>"}).join("")+"</tr></thead><tbody>"
-      +row("最後剩下",function(x){return w(x.end)})+row("總報酬",function(x){return pct(x.ret)})+(r.bot.year==null?"":row("年化報酬",function(x){return pct(x.year)}))+row("最大回撤",function(x){return p1(x.mdd)})+"</tbody></table>"
+      +"<div class='bt-x'><table class='bt-t'><thead><tr><th>比較</th>"+N3.map(function(x){return "<th class='num'>"+x+"</th>"}).join("")+"</tr></thead><tbody>"
+      +row("最後剩下",function(x){return w(x.end)})+row("總報酬",function(x){return pct(x.ret)})+(r.bot.year==null?"":row("年化報酬",function(x){return pct(x.year)}))+row("最大跌幅",function(x){return p1(x.mdd)})+"</tbody></table></div>"
       +"<div class='note'>三邊同一天開始、同樣的錢、同樣的費率。「平均買進放著」是把同一批標的平均各買一份：開始時 "+r.basket.first+" 檔"
       +(r.basket.late.length?"，"+r.basket.late.map(function(x){return esc(x.id)+"（"+x.d+"）"}).join("、")+" 等到機器人也能買的那個月，才由其他標的等比例挪錢買進":"")
-      +(r.basket.wait.length?"；"+esc(r.basket.wait.join("、"))+" 資料一直不夠長，兩邊都沒買":"")+(r.basket.none.length?"；"+esc(r.basket.none.join("、"))+" 分到的錢不夠買一股":"")+"。</div></div>"
+      +(r.basket.wait.length?"；"+esc(r.basket.wait.join("、"))+" 資料一直不夠長，兩邊都沒買":"")+(r.basket.none.length?"；"+esc(r.basket.none.join("、"))+" 分到的錢不夠買一股":"")+"。"+(big.length?"清單裡有 3 倍或單一個股的槓桿 ETF（"+big.map(esc).join("、")+"），漲跌都會被放大。":"")+"</div></div>"
       +(L?"<div class='card'><h2>換一個開始日會差多少</h2><div class='strip' style='--n:4;margin-top:16px'>"
-        +cell("最差",pct(L.worst.r),L.worst.on+" 開始")+cell("中間",pct(L.mid.r),L.mid.on+" 開始")+cell("最好",pct(L.best.r),L.best.on+" 開始")+cell("贏過 00631L",L.win+" / "+L.n+" 個","同一個開始日比")+"</div>"
-        +"<div class='note'>"+L.from+" 到 "+L.to+" 之間每隔一個交易日取一個開始日，共 "+L.n+" 個，"+(L.annual?"都算到 "+r.to+"，換成年化報酬比較":"各看 "+(L.days+1)+" 個交易日的報酬，因為不到一年不能換算年化")+"。這些期間大部分重疊，所以只能看出運氣的影響，不能當成 "+L.n+" 次獨立的證明。</div></div>":"")
+        +cell("最差",pct(L.worst.r),L.worst.on+" 開始")+cell("中間",pct(L.mid.r),L.mid.on+" 開始")+cell("最好",pct(L.best.r),L.best.on+" 開始")+cell("贏過 00631L",L.win+" / "+L.n+" 個","差不多 "+L.tie+"，輸 "+L.lose)+"</div>"
+        +"<div class='note'>"+L.from+" 到 "+L.to+" 之間每隔一個交易日取一個開始日，共 "+L.n+" 個，"+(L.annual?"都算到 "+r.to+"，換成年化報酬比較":"各看 "+L.days+" 個交易日的報酬，因為不到一年不能換算年化")+"。這些期間大部分重疊，所以只能看出運氣的影響，不能當成 "+L.n+" 次獨立的證明。和「平均買進放著」比：贏 "+L.winAll+"、差不多 "+L.tieAll+"、輸 "+L.loseAll+"。差不到 2% 算差不多。</div></div>"
+        :"<div class='card'><h2>換一個開始日會差多少</h2><div class='note'>不知道。可以拿來比的開始日不到 3 個，無法檢驗。</div></div>")
       +"<div class='card'><h2>成長曲線</h2><div class='rb-read bt-read' id='btRead'></div><p class='bt-now' id='btNow'></p>"
       +"<div class='rb-chart' id='btChart' role='slider' tabindex='0' aria-label='成長曲線，用左右鍵逐日查看' aria-valuemin='0' aria-valuemax='"+(r.days.length-1)+"' aria-valuenow='0'></div>"
-      +"<div class='rb-key'><span><i class='bt-line' style='border-color:var(--positive)'></i>機器人</span><span><i class='bt-line' style='border-color:var(--muted)'></i>00631L 放著</span><span><i class='bt-line dash' style='border-color:var(--text)'></i>平均買進放著</span><span><i></i>防守期間</span><span>▲ 買進</span><span><span class='neg'>▼</span> 賣出</span></div>"
-      +"<div class='note'>下半部是回撤：離前一次最高點還差多少，0% 代表創新高。</div></div>"
-      +"<div class='card'><h2>進出場</h2><div class='note' style='margin:6px 0 14px'>一列是一檔，色塊是持有期間。點色塊看那一段的買賣與損益；鍵盤用上下左右鍵切換。</div>"
-      +"<div class='rb-chart' id='btTime' role='slider' tabindex='0' aria-label='進出場時間軸，用方向鍵切換每一段持有' aria-valuemin='1' aria-valuemax='"+Math.max(1,r.eps.length)+"' aria-valuenow='1'></div>"
-      +"<div class='rb-key'><span>比重 低<span class='bt-ramp' aria-hidden='true'><i style='opacity:.25'></i><i style='opacity:.5'></i><i style='opacity:.75'></i><i></i></span>高 <span id='btTop'></span></span><span>▲ 進場</span><span><span class='neg'>▼</span> 出場</span><span><i></i>防守期間</span></div><div class='bt-ep' id='btEp' aria-live='polite'></div></div>"
+      +"<div class='rb-key'><span><i class='bt-line' style='border-color:var(--positive)'></i>機器人</span><span><i class='bt-line' style='border-color:var(--muted)'></i>00631L 放著</span><span><i class='bt-line dash' style='border-color:var(--text)'></i>平均買進放著</span><span><i class='bt-line dot' style='border-color:var(--muted)'></i>初始資金</span><span><i></i>防守期間</span><span>▲ 買進</span><span><span class='neg'>▼</span> 賣出</span></div>"
+      +"<div class='note'>上半部的縱軸不一定從 0 開始，差距請看數字。下半部是從最高點跌下來多少，0% 代表創新高。</div></div>"
+      +"<div class='card'><h2>進出場</h2><div class='note' id='btHow' style='margin:6px 0 14px'>一列是一檔，色塊是持有期間，空白代表沒有持有或缺價。點色塊看那一段的買賣與損益；鍵盤用左右鍵切換前後段，上下鍵換標的。</div>"
+      +"<div class='rb-chart' id='btTime' role='slider' tabindex='0' aria-label='進出場時間軸' aria-describedby='btHow' aria-valuemin='1' aria-valuemax='"+Math.max(1,r.eps.length)+"' aria-valuenow='1'></div>"
+      +"<div class='rb-key'><span>比重 低<span class='bt-ramp' aria-hidden='true'><i style='opacity:.25'></i><i style='opacity:.5'></i><i style='opacity:.75'></i><i></i></span>高 <span id='btTop'></span></span><span>▲ 進場</span><span><span class='neg'>▼</span> 出場</span><span><i></i>防守期間</span></div><div class='bt-ep' id='btEp'></div></div>"
       +"<div class='card'><div class='rb-th'><h2>交易明細（"+r.trades+" 筆）</h2><div class='rb-filter'><select id='btWho' aria-label='篩選標的'><option value=''>全部標的</option>"+r.eps.map(function(e){return e.id}).filter(function(x,i,a){return a.indexOf(x)===i}).sort().map(function(i){return "<option>"+esc(i)+"</option>"}).join("")+"</select></div></div><div id='btTrades'></div><button class='sec rb-more' id='btAll'></button></div>"
       +"<div class='card'><h2>這個結果沒算到什麼</h2><ul class='bt-left'>"+BT.LEFT.map(function(x){return "<li><b>"+x[0]+"</b><em>"+x[1]+"</em><span>"+esc(x[2])+"</span></li>"}).join("")+"</ul>"
-      +"<div class='note'>「偏高」是指真實結果大概會比畫面差。"+(r.dear==null?"":"手續費和滑價如果是現在設定的兩倍，最後會剩 "+w(r.dear)+"，不是 "+w(r.bot.end)+"。")
-      +"價格已還原分割，所以股數和成交價跟當年看盤畫面不同，報酬率不受影響。使用 "+r.data.from+" 到 "+r.data.last+" 的收盤價，最新一天不計入。同樣的資料與設定重算會得到同樣的結果，這次的資料編號是 "+r.print+"。</div></div>";
-    btDraw();btTrades();
+      +"<div class='note'>「偏高」是指真實結果大概會比畫面差。"+(r.dear==null?"":"滑價是實際成交比收盤價差一點的部分。手續費和滑價如果是現在設定的兩倍，最後會剩 "+w(r.dear)+"，不是 "+w(r.bot.end)+"。")
+      +"美股都換算成台幣。分割過的標的，舊價格已等比例重算，所以股數和成交價跟當年看盤畫面不同，報酬率不受影響。使用 "+r.data.from+" 到 "+r.data.last+" 的收盤價，最新一天不計入。同樣的資料與設定重算會得到同樣的結果，這次的資料編號是 "+r.print+"。</div></div>";
+    G=null;T.time=null;btDraw();btTrades();
     new ResizeObserver(function(){if(T.r===r)btDraw()}).observe($("btChart"));
     btBind();$("btHead").focus({preventScroll:true});$("btHead").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
   }
@@ -2451,7 +2471,7 @@ document.addEventListener("change",function(e){
     k[0].setAttribute("x1",x);k[0].setAttribute("x2",x);
     v.forEach(function(y,q){const c=k[q+1];c.style.display=y==null?"none":"";if(y!=null){c.setAttribute("cx",x);c.setAttribute("cy",G.Y(y))}});
     const what=r.risk[i]===1?"防守":r.risk[i]===0?"進攻":"無法判斷";
-    const cell=function(c,n,y,dd,ds){return "<div><span><i class='bt-line"+(ds?" dash":"")+"' style='border-color:var("+c+")'></i>"+n+"</span>"+(y==null?"缺價":BT.wan(y))+"<span>"+(y==null?"":pct(y/r.capital-1)+"，回撤 "+p1(dd))+"</span></div>"};
+    const cell=function(c,n,y,dd,ds){return "<div><span><i class='bt-line"+(ds?" dash":"")+"' style='border-color:var("+c+")'></i>"+n+"</span>"+(y==null?"缺價":BT.wan(y))+"<span>"+(y==null?"":pct(y/r.capital-1)+"，跌 "+p1(-dd))+"</span></div>"};
     $("btRead").innerHTML="<div><span>日期</span>"+d+"<span>"+what+"</span></div>"+cell("--positive",N3[0],v[2],r.bot.dd[i])+cell("--muted",N3[1],v[0],r.bench.dd[i])+cell("--text",N3[2],v[1],r.basket.dd[i],1);
     const own=r.eps.filter(function(e){return i>=e.i&&(e.j==null||i<e.j)}).map(function(e){return [e.id,e.w[i-e.i]]}).sort(function(a,b){return b[1]-a[1]});
     const day=r.state.days[i],cash=day.e==null?null:day.c/day.e,mark=r.marks.filter(function(m){return m.d===d})[0];
@@ -2464,17 +2484,17 @@ document.addEventListener("change",function(e){
   /* 進出場時間軸:一檔一列,依第一次買進排序 */
   function btTime(){
     const r=T.r,el=$("btTime"),W=el.clientWidth;if(!W)return;
-    if(!r.eps.length){el.innerHTML="<div class='note'>這段期間沒有買進任何標的。</div>";$("btEp").innerHTML="";return}
-    const ids=r.eps.map(function(e){return e.id}).filter(function(x,i,a){return a.indexOf(x)===i}),lab=64,w=W-lab-8,n=r.days.length-1,rh=30,H=ids.length*rh+24,X=function(i){return lab+i/n*w};
+    if(!r.eps.length){el.innerHTML="<div class='note'>這段期間沒有買進任何標的。</div>";["role","tabindex","aria-label","aria-describedby","aria-valuemin","aria-valuemax","aria-valuenow"].forEach(function(a){el.removeAttribute(a)});$("btEp").hidden=true;return}
+    const ids=r.eps.map(function(e){return e.id}).filter(function(x,i,a){return a.indexOf(x)===i}),lab=64,w=W-lab-8,n=r.days.length-1,rh=W<600?40:30,H=ids.length*rh+24,X=function(i){return lab+i/n*w};
     const top=Math.max.apply(null,r.eps.map(function(e){return Math.max.apply(null,e.w.map(function(x){return x||0}))}));
     $("btTop").textContent="（最高 "+p1(top)+"）";
     let s="";
     T.shade.forEach(function(q){s+="<rect x='"+X(q[0]).toFixed(1)+"' y='0' width='"+Math.max(1.5,X(q[1])-X(q[0])).toFixed(1)+"' height='"+(H-24)+"' fill='var(--raised)'/>"});
-    ids.forEach(function(id,a){s+="<line x1='0' x2='"+W+"' y1='"+(a+1)*rh+"' y2='"+(a+1)*rh+"' stroke='var(--rule)'/><text class='id' x='0' y='"+(a*rh+20)+"'>"+esc(id)+"</text>"});
+    ids.forEach(function(id,a){s+="<line x1='0' x2='"+W+"' y1='"+(a+1)*rh+"' y2='"+(a+1)*rh+"' stroke='var(--rule)'/><text class='id' x='0' y='"+(a*rh+rh/2+5)+"'>"+esc(id)+"</text>"});
     r.eps.forEach(function(e,q){
-      const y=ids.indexOf(e.id)*rh,end=e.j==null?n:e.j,lv=function(i){const v=e.w[i-e.i];return v==null?1:Math.max(1,Math.ceil(v/top*4))};
+      const y=ids.indexOf(e.id)*rh+rh/2-15,end=e.j==null?n:e.j,lv=function(i){const v=e.w[i-e.i];return v==null?0:Math.max(1,Math.ceil(v/top*4))};
       let i=e.i;s+="<g data-e='"+q+"'>";
-      while(i<end){let k=i;while(k+1<end&&lv(k+1)===lv(i))k++;s+="<rect x='"+X(i).toFixed(1)+"' y='"+(y+8)+"' width='"+Math.max(1,X(k+1)-X(i)).toFixed(1)+"' height='14' fill='var(--positive)' opacity='"+lv(i)/4+"'/>";i=k+1}
+      while(i<end){let k=i;while(k+1<end&&lv(k+1)===lv(i))k++;if(lv(i))s+="<rect x='"+X(i).toFixed(1)+"' y='"+(y+8)+"' width='"+Math.max(1,X(k+1)-X(i)).toFixed(1)+"' height='14' fill='var(--positive)' opacity='"+lv(i)/4+"'/>";i=k+1}
       if(end===e.i)s+="<rect x='"+X(end).toFixed(1)+"' y='"+(y+8)+"' width='1.5' height='14' fill='var(--positive)'/>";
       s+="<path d='M"+(X(e.i)-4).toFixed(1)+" "+(y+28)+"h8l-4 -7z' fill='var(--text)' stroke='var(--surface)'/>";
       if(e.j!=null)s+="<path d='M"+(X(e.j)-4).toFixed(1)+" "+(y+2)+"h8l-4 7z' fill='var(--negative)' stroke='var(--surface)'/>";
@@ -2487,10 +2507,10 @@ document.addEventListener("change",function(e){
   function btEp(q){
     const r=T.r,t=T.time;q=T.ep=Math.max(0,Math.min(r.eps.length-1,q));
     const e=r.eps[q],end=e.j==null?t.n:e.j,x=t.X(e.i),b=$("btSel"),A=e.trades[0],Z=e.trades[e.trades.length-1],y=function(s){return zh(s.replace(/^[^:]{2,16}:/,""))};
-    b.setAttribute("x",(x-2).toFixed(1));b.setAttribute("y",t.ids.indexOf(e.id)*t.rh+6);b.setAttribute("width",Math.max(5,t.X(end)-x+4).toFixed(1));
+    b.setAttribute("x",(x-2).toFixed(1));b.setAttribute("y",t.ids.indexOf(e.id)*t.rh+t.rh/2-9);b.setAttribute("width",Math.max(5,t.X(end)-x+4).toFixed(1));
     const dd=function(l,v){return "<div><dt>"+l+"</dt><dd>"+v+"</dd></div>"},mid=e.trades.length-(e.to?2:1);
-    $("btEp").innerHTML="<h3>"+esc(e.id)+" "+esc(T.names[e.id]||"")+"</h3><dl>"+dd("進場",e.from+" @ "+fmt(A.fill,2))+dd(e.to?"出場":"還持有",e.to?e.to+" @ "+fmt(Z.fill,2):"到 "+r.to)+dd("這一段損益","<span class='"+(e.pnl<0?"neg":"")+"'>"+(e.pnl<0?"−":"+")+fmt(Math.abs(e.pnl))+"（"+pct(e.ret)+"）</span>")+dd("費用",fmt(e.fee))+"</dl>"
-      +"<p>買進原因："+esc(y(A.why))+"。"+(e.to?"賣出原因："+esc(y(Z.why))+"。":"")+(mid>0?"中間加減碼 "+mid+" 次，看下面的明細。":"")+(e.to?"":"損益用 "+r.to+" 的收盤價估算，還沒扣賣出費用。")+"</p>";
+    $("btEp").innerHTML="<h3>"+esc(e.id)+" "+esc(T.names[e.id]||"")+"</h3><dl>"+dd("進場",e.from+" @ "+fmt(A.fill,2))+dd(e.to?"出場":"還持有",e.to?e.to+" @ "+fmt(Z.fill,2):"到 "+r.to)+dd("這一段損益","<span class='"+(e.pnl<0?"neg":"")+"'>"+(e.pnl<0?"−":"+")+fmt(Math.abs(e.pnl))+" 元（"+pct(e.ret)+"）</span>")+dd("手續費與稅",fmt(e.fee)+" 元")+"</dl>"
+      +"<p>買進原因："+esc(y(A.why))+"。"+(e.to?"賣出原因："+esc(y(Z.why))+"。":"")+(mid>0?"中間加減碼 "+mid+" 次，看下面的明細；報酬率用投入最多時的本金算。":"")+(e.to?"":"損益用 "+r.to+" 的收盤價估算，還沒扣賣出費用。")+"價格都是台幣。</p>";
     const el=$("btTime");el.setAttribute("aria-valuenow",q+1);el.setAttribute("aria-valuetext",$("btEp").textContent);
   }
   function btBind(){
@@ -2503,8 +2523,8 @@ document.addEventListener("change",function(e){
       let best=null,far=1e9;T.r.eps.forEach(function(p,q){if(p.id!==id)return;const a=m.X(p.i),z=m.X(p.j==null?m.n:p.j),d=x<a?a-x:x>z?x-z:0;if(d<far){far=d;best=q}});btEp(best);
     };
     t.onkeydown=function(e){
-      const m=T.time,E=T.r.eps;if(!m)return;const cur=E[T.ep],same=E.map(function(p,q){return q}).filter(function(q){return E[q].id===cur.id}),k=same.indexOf(T.ep);let to;
-      if(e.key==="ArrowRight")to=same[Math.min(same.length-1,k+1)];else if(e.key==="ArrowLeft")to=same[Math.max(0,k-1)];
+      const m=T.time,E=T.r.eps;if(!m)return;const cur=E[T.ep];let to;
+      if(e.key==="ArrowRight")to=T.ep+1;else if(e.key==="ArrowLeft")to=T.ep-1;
       else if(e.key==="ArrowDown"||e.key==="ArrowUp"){const id=m.ids[m.ids.indexOf(cur.id)+(e.key==="ArrowDown"?1:-1)];to=id?E.findIndex(function(p){return p.id===id}):T.ep}
       else if(e.key==="Home")to=0;else if(e.key==="End")to=E.length-1;else return;
       e.preventDefault();btEp(to);
@@ -2522,7 +2542,7 @@ document.addEventListener("change",function(e){
     $("btTrades").innerHTML=by.slice(0,T.days).map(function(g){
       return "<div class='rb-day'><div><h3>"+g.d+"</h3><p>"+g.dec+" 收盤後決定</p></div><div>"+g.L.map(function(x){const t=x.t;
         return "<div class='rb-t'><span class='"+(t.side==="buy"?"":"neg")+"'>"+(t.side==="buy"?"買":"賣")+"</span><span><b>"+esc(t.id)+"</b> <small>"+esc(T.names[t.id]||"")+"</small></span><span class='r'>"+fmt(t.gross)+"</span>"
-          +"<p>"+esc(zh(t.why))+"</p><p class='mono'>"+fmt(t.q)+" 股 × "+fmt(t.fill,2)+" · 費用 "+fmt(t.fee+t.tax)+"</p></div>"}).join("")
+          +"<p>"+esc(zh(t.why))+"</p><p class='mono'>"+fmt(t.q)+" 股 × "+fmt(t.fill,2)+" 元 · 手續費與稅 "+fmt(t.fee+t.tax)+" 元</p></div>"}).join("")
         +"<details class='bt-acc'><summary>核對現金與股數</summary>"+g.L.map(function(x){const t=x.t;return "<p>"+esc(t.id)+" "+fmt(x.q0)+" → "+fmt(x.q1)+" 股；現金 "+fmt(x.c0)+(t.side==="buy"?" − ":" + ")+fmt(Math.abs(t.cash))+" = "+fmt(x.c1)+"</p>"}).join("")+"</details></div></div>"}).join("")||"<div class='note' style='margin:0'>這段期間沒有買賣。</div>";
     const rest=by.length-T.days;$("btAll").hidden=rest<=0;$("btAll").textContent="再看更早的（還有 "+rest+" 天）";
   }
@@ -2530,18 +2550,23 @@ document.addEventListener("change",function(e){
 })();
 /* 台北哪一天+應該有哪一天的美股收盤。Q.at 是手上這份資料開始抓的時間:兩邊的 dayKey 不同就是舊的 */
 const dayKey=function(t){t=t||Date.now();return todayTPE(t)+EG.usClose(t).d};
+/* 手上的資料是上一個收盤日抓的,或根本還沒抓到 */
+const oldData=function(){return !Q.at||dayKey(Q.at)!==dayKey()};
 async function start(){
   start.tried=dayKey();
   /* 有持股或現金就直接月檢,由它一次抓齊,不先單獨抓訊號 */
-  if(LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0){await runCheck();return}
-  const at=Date.now();start.busy=true;
+  const held=function(){return LIVE().some(function(i){return (S.units[i.id]||0)>0})||S.cashTWD>0||S.cashUSD>0};
+  if(held()){await runCheck();return}
+  const at=fresh.n=Date.now();start.busy=true;
   try{
     const got=await Promise.all([j("/signal"),
       j("/fx").then(function(d){return EG.freshPrice(d&&d.last,todayTPE())}).then(null,function(){return null}),fetchHb(),
       j("/quotes?symbols="+encodeURIComponent("^GSPC,^VIX")).then(null,function(){return null})]);
     /* 等待期間使用者已經按了月檢:以那一次為準,不拿這份蓋掉 */
     if(marketLoadState!=="idle")return;
-    Q.sig=EG.settleSignal(got[0],got[3],Date.now());Q.fx=got[1];Q.hb=got[2];Q.at=at;
+    /* 等待期間填好了持倉:改走月檢,不寫「還沒有持股」 */
+    if(held()){await runCheck();return}
+    Q.sig=EG.settleSignal(got[0],got[3],at);Q.fx=got[1];Q.hb=got[2];Q.at=at;
     const sigErr=sigBad(Q.sig);
     /* 燈號由 render 依 sigBad 自行 fail closed,這裡只補上具體原因 */
     if(sigErr){render(false);setVerdict("市場訊號無效",sigErr,"bad");return}
@@ -2561,7 +2586,7 @@ start();
 $("btnCheck").addEventListener("click",function(){fresh.n=Date.now()},true);
 /* 每分鐘查一次之間的空檔:按下套用的那一刻再確認一次,不把舊收盤價算的訂單寫進持倉 */
 $("sugBox").addEventListener("click",function(e){
-  if(e.target.id!=="btnApply"||(Q.at&&dayKey(Q.at)===dayKey()))return;
+  if(e.target.id!=="btnApply"||!oldData())return;
   e.stopImmediatePropagation();toast("這份訂單是用舊收盤價算的，正在重新檢查");$("btnCheck").click();
 },true);
 setInterval(function(){

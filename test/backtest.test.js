@@ -360,6 +360,10 @@ describe("回測:畫面只負責呈現", () => {
     T.true(/BT\.run\(/.test(ui), "呼叫引擎");
     T.false(/slippage|feeRate|taxRate|minScore|monthSma|derivedRisk|R\.advance/.test(ui), "第二套策略");
   });
+  it("機器人改了設定或清單,舊結果要撤下;抓價途中條件鎖住;缺一條就不當成抓過", () => {
+    T.true(/function draw\(\)\{[\s\S]{0,120}\$\("btBox"\)\.sync\(\)/.test(html) && /bt\.sync=btSync/.test(ui) && /if\(T\.r\)btDrop\(/.test(ui), "同步");
+    T.true(/\$\("btF"\)\.disabled=true/.test(ui) && /lack\.length\?"":k/.test(ui), "鎖住與快取");
+  });
   it("被擋下時只顯示原因;可信度提示緊接在結論裡", () => {
     T.true(/if\(r\.block\)\{[\s\S]{0,400}?btSay\([\s\S]*?\}else\{T\.r=r/.test(ui), "擋下就不畫結果");
     const a = ui.indexOf("esc(o.title)"), b = ui.indexOf("o.limits.map"), c = ui.indexOf("strip lead");

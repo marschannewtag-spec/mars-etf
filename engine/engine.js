@@ -448,17 +448,23 @@
   }
 
   /** 市場資料裡最舊的那個日期。風險燈號要 S&P 500 和 VIX 都新才算數;來源沒給 VIX 日期時只看前者 */
+  /** 真的存在的 YYYY-MM-DD。斜線日期、2026-02-30、空字串都不算 */
+  function isDate(d) {
+    var t = typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) ? Date.parse(d + "T00:00:00Z") : NaN;
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+  }
+
   function oldestAsof(s) {
     var a = s && s.asof;
     if (!a) return null;
     /* S&P 500 的日期壞掉時照實回傳,讓過期檢查擋下,不可以拿 VIX 的蓋過去 */
-    if (!Number.isFinite(Date.parse(a.spx))) return a.spx;
-    return a.vix != null && !(Date.parse(a.vix) >= Date.parse(a.spx)) ? a.vix : a.spx;
+    if (!isDate(a.spx)) return a.spx;
+    return a.vix != null && !(isDate(a.vix) && a.vix >= a.spx) ? a.vix : a.spx;
   }
 
   /** 市場資料延遲天數。today 為 YYYY-MM-DD 字串 */
   function staleDays(s, today) {
-    if (!s || !s.asof || !s.asof.spx) return Infinity;
+    if (!s || !s.asof || !isDate(oldestAsof(s))) return Infinity;
     var d = Math.floor((Date.parse(today) - Date.parse(oldestAsof(s))) / 864e5);
     return Number.isFinite(d) ? d : Infinity;
   }
@@ -522,7 +528,7 @@
    */
   function freshness(s, t) {
     var c = usClose(t), n = openDaysBehind(s, t), a = (s && s.asof) || {};
-    if (!c.d || !Number.isFinite(n) && !Number.isFinite(Date.parse(oldestAsof(s)))) return { kind: "none", want: c.d, known: c.known, n: n, lacks: [] };
+    if (!c.d || !isDate(oldestAsof(s))) return { kind: "none", want: c.d, known: c.known, n: n, lacks: [] };
     var lacks = [["S&P 500", a.spx], ["VIX", a.vix]].filter(function (x) { return x[1] != null && x[1] < c.d; }).map(function (x) { return x[0]; });
     return { kind: n > 0 ? "behind" : c.shut ? "shut" : "latest", want: c.d, known: c.known, shut: c.shut, n: n, lacks: lacks };
   }
@@ -550,13 +556,14 @@
    */
   function settleSignal(s, quotes, t) {
     if (validateSignal(s)) return s;
+    if ("live" in s) { s = Object.assign({}, s); delete s.live; }
     var top = usClose(t).d;
     /* 日期看不懂就原樣留給閘門擋,不可用歷史收盤默默蓋掉 */
-    if (!top || !/^\d{4}-\d\d-\d\d$/.test(s.asof.spx)) return s;
+    if (!top || !isDate(oldestAsof(s))) return s;
     var cut = function (k) {
       var h = quotes && quotes[k] && quotes[k].history;
       return (Array.isArray(h) ? h : []).filter(function (r) {
-        return Array.isArray(r) && /^\d{4}-\d\d-\d\d$/.test(r[0]) && isPos(+r[1]) && r[0] <= top;
+        return Array.isArray(r) && isDate(r[0]) && isPos(+r[1]) && r[0] <= top;
       }).map(function (r) { return [r[0], +r[1]]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
     };
     var x = cut("^GSPC"), v = cut("^VIX"), i = x.length - 1, a = s.asof;
@@ -575,7 +582,6 @@
       vix: { last: vx[1], threshold: PARAMS.VIX_THRESHOLD, above: vx[1] > PARAMS.VIX_THRESHOLD }
     });
     out.risk_flag = derivedRisk(out);
-    delete out.live;
     return out;
   }
 

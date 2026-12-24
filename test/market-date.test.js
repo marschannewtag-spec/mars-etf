@@ -87,6 +87,15 @@ describe("資料日期 · 盤中價與舊快取換成收盤價", () => {
     a.ok(!E.settleSignal(sig("2026-12-22", undefined, 7400, { live: true }), quotes("2026-12-23"), t).live);
     a.strictEqual(E.usClose(null).d, null); a.strictEqual(E.freshness(sig("2026-12-23"), null).kind, "none");
   });
+  it("VIX 的日期壞掉也不可默默修好;真的不存在的日期當成看不懂", a => {
+    const t = T("2026-12-24T09:00"); ["壞掉", "", "2026-02-30", "2026/12/21"].forEach(d => { const s = sig("2026-12-23", d); a.strictEqual(E.settleSignal(s, quotes("2026-12-23"), t), s, d); a.strictEqual(E.freshness(s, t).kind, "none", d);
+      a.ok(E.gateReasons({ inst: [{ id: "A", tgt: 1 }], units: {}, prices: { A: 1 }, fx: 32 }, s, "2026-12-24").length, d + " 要被閘門擋下"); });
+    a.strictEqual(E.freshness(sig("2026/12/21"), t).kind, "none");
+  });
+  it("歷史收盤沒照日期排也要取到最新的;盤中標記每次重新判斷", a => {
+    const q = quotes("2026-12-23", { "2026-12-23": 7123 }); q["^GSPC"].history.reverse(); q["^VIX"].history.reverse(); a.strictEqual(E.settleSignal(sig("2026-12-22"), q, T("2026-12-24T09:00")).spx.last, 7123);
+    a.ok(!E.settleSignal(sig("2026-12-22", undefined, 7400, { live: true }), null, T("2026-12-24T09:00")).live);
+  });
   it("只有盤中價時,燈號不可顯示成正常期", a => a.match(E.signalDoubt(sig("2026-12-23", undefined, 7400, { live: true }), "2026-12-24"), /還沒收盤/));
   it("旗標和指標原本就矛盾、訊號缺欄位:原樣留給閘門擋", a => {
     const s = sig("2026-12-22", undefined, 7000, { risk_flag: false }), t = T("2026-12-24T09:00");
@@ -107,6 +116,7 @@ describe("資料日期 · 監控", () => {
     a.deepStrictEqual(M.recovered(r.alerts, true, r.live).map(x => x.title).filter(x => x === M.STATUS.stale || x === M.STATUS.mismatch), []);
     a.ok(M.recovered([], true).map(x => x.title).includes(M.STATUS.stale), "正常時照舊會關");
     a.strictEqual(go(null, "2026-12-24").state, null);
+    a.ok(!M.recovered([], true, true).map(x => x.title).includes(M.STATUS.fx), "匯率那則也不關"); a.match(fs.readFileSync(path.join(__dirname, "../monitor/check.js"), "utf8"), /recovered\([^)]*live\)/);
     a.deepStrictEqual(go(prev, "2026-12-30").alerts.map(x => x.level), ["stale"], "連續多天拿不到收盤價要說");
   });
   it("連假後的凌晨,最新收盤本來就是 5 天前:不報上游停更;真的停更照報", a => {
@@ -126,15 +136,15 @@ describe("資料日期 · 網頁", () => {
   it("兩個載入入口都要校正成收盤價", a => a.strictEqual(html.split("Q.sig=EG.settleSignal(").length - 1, 2));
   /* 真的執行網頁裡「跨日與切回來」那一段 */
   const watch = o => {
-    let f, vis, apply, check; const hit = [], nodes = {}, on = { sugBox: h => { apply = h; }, btnCheck: h => { check = h; } };
-    const $ = id => nodes[id] || (nodes[id] = { innerHTML: "", textContent: "", classList: { contains: () => false }, click() { hit.push("check"); }, addEventListener(n, h) { on[id] && on[id](h); } });
+    let f, vis, apply, check; const hit = [], nodes = {}, caps = {}, on = { sugBox: h => { apply = h; }, btnCheck: h => { check = h; } };
+    const $ = id => nodes[id] || (nodes[id] = { innerHTML: "", textContent: "", classList: { contains: () => false }, click() { hit.push("check"); }, addEventListener(n, h, first) { caps[id] = first; on[id] && on[id](h); } });
     const c = vm.createContext(Object.assign({ $, EG: E, Date: { now: () => o.t }, setInterval(x) { f = x; }, dropPlan() { hit.push("drop"); }, setVerdict() { hit.push("verdict"); }, toast() {}, syncTabs() {}, fresh: {},
       fetchAll: {}, go: {}, todayTPE: x => new Date((x === undefined ? o.t : x) + 288e5).toISOString().slice(0, 10), Q: { px: { A: 1 }, at: o.t }, marketLoadState: "ready" }, { document: Object.assign({ hidden: false, addEventListener(n, h) { vis = h; } }, o.doc) }));
     vm.runInContext(html.slice(html.indexOf("const dayKey="), html.indexOf("async function start(){")).replace("const dayKey", "var dayKey"), c);
     c.start = () => { hit.push("start"); }; c.start.tried = c.dayKey(); $("sugBox").innerHTML = "舊訂單"; $("addOut").innerHTML = "舊加碼";
     vm.runInContext(html.slice(html.indexOf("/* 手機常把頁面留在背景好幾天"), html.indexOf("</script></body>")), c);
     const at = (t, g) => { hit.length = 0; o.t = t; g(); return hit.slice(); };
-    return { go: t => at(t, f), back: t => at(t, vis), nodes, c, check: () => check(), apply: t => { let stop = 0; at(t, () => apply({ target: { id: "btnApply" }, stopImmediatePropagation() { stop++; } })); return stop; } };
+    return { caps, go: t => at(t, f), back: t => at(t, vis), nodes, c, check: () => check(), apply: t => { let stop = 0; at(t, () => apply({ target: { id: "btnApply" }, stopImmediatePropagation() { stop++; } })); return stop; } };
   };
   it("一直開著:沒有新收盤就不動;美股收盤或台北換日後撤單重抓", a => {
     const x = watch({ t: T("2026-12-24T01:00") }); a.deepStrictEqual(x.go(T("2026-12-24T05:20")), []);
@@ -158,6 +168,7 @@ describe("資料日期 · 網頁", () => {
   });
   it("按下套用時:用舊收盤算的攔下來;不管從哪個入口更新的,資料是新的就放行", a => {
     const x = watch({ t: T("2026-12-24T01:00") }); a.strictEqual(x.apply(T("2026-12-24T05:20")), 0); a.strictEqual(x.apply(T("2026-12-24T05:31")), 1);
+    a.strictEqual(x.caps.sugBox, true, "要排在寫入持倉之前"); a.strictEqual(x.caps.btnCheck, true, "要排在月檢開始抓之前");
     x.c.Q = { at: T("2026-12-24T05:32") }; a.strictEqual(x.apply(T("2026-12-24T05:33")), 0);
     a.match(html.slice(html.indexOf("async function fetchOnce(){"), html.indexOf("function engCtx()")), /marketLoadState="ready";Q\.at=at;/, "每個抓價入口共用的地方記錄時間");
   });
@@ -166,16 +177,41 @@ describe("資料日期 · 網頁", () => {
     const c = vm.createContext({ Date: { now: () => 3e6 } }); vm.runInContext(html.slice(html.indexOf("const fresh="), html.indexOf("async function j(p)")).replace("const fresh", "var fresh"), c);
     c.fresh.n = 7; a.strictEqual(c.fresh("/signal"), "/signal?v=10.7");
   });
+  /* 真的執行兩個抓價入口。請求發出是 05:29:58,回來已經 05:30:01 */
+  const load = async (fn, o) => {
+    const n = {}, said = [], q = quotes("2026-12-22"); let now = T("2026-12-24T05:29:58");
+    const c = vm.createContext(Object.assign({ $: id => n[id] || (n[id] = { replaceChildren() {}, textContent: "" }), EG: E, Date: { now: () => now }, fresh: {}, Q: {}, S: { units: {}, cashTWD: 0, cashUSD: 0 }, LIVE: () => [{ id: "A" }], runCheck: async () => { said.push("runCheck"); },
+      todayTPE: x => new Date((x === undefined ? now : x) + 288e5).toISOString().slice(0, 10), marketLoadState: "idle", renderHealth() {}, render() {}, setVerdict: x => said.push(x), sigBad: E.validateSignal, fetchHb: async () => null, fetchPx: async () => 1,
+      j: async p => { now = T("2026-12-24T05:30:01"); if (o && o.wait) o.wait(c); if (/signal/.test(p)) { if (o && o.fail) throw "x"; return sig("2026-12-23"); } return /fx/.test(p) ? { last: ["2026-12-23", 32] } : q; } }));
+    vm.runInContext(html.slice(html.indexOf("const dayKey="), html.indexOf("async function start(){")).replace("const dayKey", "var dayKey"), c);
+    vm.runInContext(html.slice(html.indexOf("async function fetchOnce(){"), html.indexOf("function engCtx()")) + html.slice(html.indexOf("async function start(){"), html.indexOf("\nstart();\n")), c);
+    await c[fn]().catch(() => {}); return { c, said };
+  };
+  it("抓價途中剛好跨過收盤時間:用請求發出的時刻判斷,未定案的價格不可當成收盤價", async a => {
+    for (const fn of ["fetchOnce", "start"]) { const r = await load(fn); a.strictEqual(r.c.Q.sig.asof.spx, "2026-12-22", fn); a.strictEqual(r.c.Q.at, T("2026-12-24T05:29:58"), fn); a.ok(r.c.fresh.n, fn + " 要拿新的"); }
+  });
+  it("抓失敗不留時間;等待時使用者已填持倉,不可寫成還沒有持股", async a => {
+    for (const fn of ["fetchOnce", "start"]) a.ok(!(await load(fn, { fail: true })).c.Q.at, fn);
+    const r = await load("start", { wait: c => { c.S.cashTWD = 5; } }); a.ok(!r.said.includes("還沒有持股")); a.deepStrictEqual(r.said, ["runCheck"]);
+  });
+  it("加碼試算與貼上庫存:手上的報價是上一個收盤日的就先重抓", a => {
+    const c = vm.createContext({ Q: {}, EG: E, Date: { now: () => T("2026-12-24T05:31") }, todayTPE: x => new Date((x || T("2026-12-24T05:31")) + 288e5).toISOString().slice(0, 10) });
+    vm.runInContext(html.slice(html.indexOf("const dayKey="), html.indexOf("async function start(){")).replace(/const (dayKey|oldData)/g, "var $1"), c);
+    a.strictEqual(c.oldData(), true); c.Q.at = T("2026-12-24T05:20"); a.strictEqual(c.oldData(), true); c.Q.at = T("2026-12-24T05:30:30"); a.strictEqual(c.oldData(), false);
+    a.match(html, /if\(oldData\(\)\|\|!Q\.sig\|\|!fin\(Q\.fx\)/); a.strictEqual(html.split("(oldData()||LIVE().some(").length - 1, 2);
+  });
   /* 日期那幾行字:真的跑出來看 */
   const words = (s, t) => {
-    const n = {}, c = vm.createContext({ EG: E, P, s, $: id => n[id] || (n[id] = {}), todayTPE: () => new Date(T(t) + 288e5).toISOString().slice(0, 10), Date: { now: () => T(t) } });
-    vm.runInContext(html.slice(html.indexOf("const asof=(s.asof&&s.asof.spx)?"), html.indexOf("stamp.title=")), c); return [n.heroAsof.textContent, n.heroWhy.hidden ? "" : n.heroWhy.textContent];
+    const n = {}, c = vm.createContext({ EG: E, P, s, $: id => n[id] || (n[id] = {}), todayTPE: () => new Date(T(t) + 288e5).toISOString().slice(0, 10), Date: { now: () => T(t) }, sigBad: E.validateSignal, marketLoadState: "ready" });
+    vm.runInContext(html.slice(html.indexOf("const risk=s.risk_flag,sigErr"), html.indexOf("stamp.title=")), c); return [n.heroAsof.textContent, n.heroWhy.hidden ? "" : n.heroWhy.textContent, n.lampPill.textContent];
   };
   it("畫面上的話:最新、休市、落後、盤中價、日期壞掉", a => {
-    a.deepStrictEqual(words(sig("2026-12-23"), "2026-12-24T09:00"), ["美股收盤 2026-12-23 · 已是最新", ""]);
-    a.deepStrictEqual(words(sig("2026-12-24"), "2026-12-28T10:00"), ["美股收盤 2026-12-24 · 已是最新（美股週末休市）", ""]);
+    a.deepStrictEqual(words(sig("2026-12-23"), "2026-12-24T09:00").slice(0, 2), ["美股收盤 2026-12-23 · 已是最新", ""]);
+    a.deepStrictEqual(words(sig("2026-12-24"), "2026-12-28T10:00").slice(0, 2), ["美股收盤 2026-12-24 · 已是最新（美股週末休市）", ""]);
     let w = words(sig("2026-12-23", "2026-12-21"), "2026-12-24T09:00"); a.match(w[0], /只到 2026-12-21 · 少 2 個交易日/); a.match(w[1], /^缺VIX：.*建議照給.*下一步/);
-    w = words(sig("2026-12-22", "2026-12-24", 7400, { live: true }), "2026-12-24T18:00"); a.ok(!/照給|已是最新/.test(w.join())); a.match(w[1], /先不給建議/);
+    w = words(sig("2026-12-22", "2026-12-24", 7400, { live: true }), "2026-12-24T18:00"); a.ok(!/照給|已是最新/.test(w.join())); a.match(w[1], /先不給建議/); a.match(w[2], /不可依此操作/);
+    w = words(sig("2026-12-22", undefined, 7000, { risk_flag: false }), "2026-12-24T09:00"); a.match(w[2], /不可依此操作/); a.ok(!/照給/.test(w[1]), w[1]);
+    w = words(sig("2026-12-23", ""), "2026-12-24T09:00"); a.match(w[0], /看不懂/);
     w = words(sig("壞掉"), "2026-12-24T09:00"); a.ok(!/Infinity|已是最新/.test(w.join()), w.join()); a.match(w[1], /先不給建議/);
   });
 });

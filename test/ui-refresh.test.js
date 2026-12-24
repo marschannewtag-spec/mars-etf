@@ -11,7 +11,7 @@ describe('月檢 · 更新失敗撤除舊訂單',()=>{
     const $=id=>nodes[id]||(nodes[id]={textContent:'',innerHTML:'',disabled:false,replaceChildren(){this.innerHTML=''}});
     $('sugBox').innerHTML='<button>舊訂單套用</button>';
     let reject,rendered=false,verdict='';
-    const context={$,Q:{sig:{risk_flag:false}},marketLoadState:'ready',readUI(){},syncTabs(){},log(){},fetchAll:()=>new Promise((_,no)=>{reject=no}),
+    const context={$,fresh:{},Q:{sig:{risk_flag:false}},marketLoadState:'ready',readUI(){},syncTabs(){},log(){},fetchAll:()=>new Promise((_,no)=>{reject=no}),
       render(){rendered=true},setVerdict(title){verdict=title},toast(){}};
     vm.createContext(context);vm.runInContext(html.slice(start,end),context);
     const healthStart=html.indexOf('function renderHealth(){');
@@ -52,7 +52,7 @@ describe('月檢 · 更新失敗撤除舊訂單',()=>{
   it('資料取得後的處理例外不能誤稱網路失敗',async a=>{
     const nodes={};const $=id=>nodes[id]||(nodes[id]={replaceChildren(){},textContent:''});
     let message='';
-    const context={$,Q:{},marketLoadState:'ready',readUI(){},syncTabs(){},renderHealth(){},log(){},toast(){},
+    const context={$,fresh:{},Q:{},marketLoadState:'ready',readUI(){},syncTabs(){},renderHealth(){},log(){},toast(){},
       fetchAll:async()=>{},todayTPE:()=>'',engCtx:()=>({}),EG:{gateReasons:()=>[]},
       render:()=>({V:1}),makePlan(){throw Error('synthetic calculation failure')},
       setVerdict(title,sub){message=sub}};
@@ -68,7 +68,7 @@ describe('月檢 · 更新失敗撤除舊訂單',()=>{
 describe('共用抓價 · 所有入口失敗撤除舊資料',()=>{
   it('真實抓價成功後呈現例外，月檢須分類為處理錯誤',async a=>{
     const nodes={};const $=id=>nodes[id]||(nodes[id]={textContent:'',replaceChildren(){}});
-    const context={$,Q:{},marketLoadState:'idle',LIVE:()=>[],sanad:x=>x,
+    const context={$,fresh:{},Q:{},marketLoadState:'idle',LIVE:()=>[],sanad:x=>x,
       j:async p=>p==='/signal'?{fresh:true}:{last:['2026-12-01',33]},fetchHb:async()=>null,
       render(){throw Error('synthetic presentation failure')},renderHealth(){},setVerdict(){},
       readUI(){},syncTabs(){},log(){},toast(){}};
@@ -88,7 +88,7 @@ describe('共用抓價 · 所有入口失敗撤除舊資料',()=>{
     a.ok(from>=0&&to>from);
     const nodes={};const $=id=>nodes[id]||(nodes[id]={innerHTML:'old order',textContent:'',replaceChildren(){this.innerHTML=''}});
     let fail=true;
-    const context={$,Q:{sig:{old:true},px:{TEST:50},fx:32,hb:{}},marketLoadState:'ready',
+    const context={$,fresh:{},Q:{sig:{old:true},px:{TEST:50},fx:32,hb:{}},marketLoadState:'ready',
       EG:require('../engine/engine.js'),todayTPE:()=>'2026-12-02',LIVE:()=>[{id:'TEST'}],sanad:x=>x,fetchHb:async()=>null,fetchPx:async()=>60,
       j:async p=>{if(p==='/signal'){if(fail)throw Error('synthetic offline');return {fresh:true}}return {last:['2026-12-01',33]}},
       render(){},renderHealth(){},setVerdict(){}};

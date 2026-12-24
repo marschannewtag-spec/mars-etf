@@ -334,14 +334,14 @@
     var ids = o.pool.map(function (p) { return p.id; });
     if (!ids.every(R.codeOk)) return { block: ["清單裡有不認得的代碼"] };
     if (ids.some(function (id, i) { return ids.indexOf(id) !== i; })) return { block: ["清單裡有重複的標的"] };
-    if (!isDay(o.on)) return { block: ["開始日不是有效的日期"] };
     var bad = rows(o, raw);
     if (bad.length) return { block: bad };
     var m = load(o, raw);
     if (m.lack.length) return { block: check(o, m).block };
+    if (!isDay(o.on)) return { block: ["開始日不是有效的日期"] };
     var lim = earliest(o, m);
     if (!lim.first) return { block: ["歷史資料太短，湊不滿 12 個月均線與選股需要的天數"], lim: lim };
-    if (!(o.on >= lim.first)) return { block: ["最早只能從 " + lim.first + " 開始：更早的日子,12 個月均線或選股分數還算不出來"], lim: lim };
+    if (!(o.on >= lim.first)) return { block: ["最早只能從 " + lim.first + " 開始：更早的日子，12 個月均線或選股分數還算不出來"], lim: lim };
     if (o.on > lim.latest) return { block: ["開始日太近。至少要有 " + MIN_DAYS + " 個交易日，最晚選 " + lim.latest], lim: lim };
     var q = check(o, m, o.on, lim.last);
     if (q.block.length) return { block: q.block, lim: lim };
